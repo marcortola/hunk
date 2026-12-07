@@ -3,10 +3,14 @@ import { toInternalVcsPatchResult } from "./vcsPatchResult";
 import { HunkExtensionUserError } from "../extension-api/types";
 import { HunkUserError, toUserFacingError } from "../core/run/errors";
 import { SourceTextTooLargeError } from "../core/changeset/fileSource";
+import { extractHunk } from "../core/patch/hunk";
+import { parseCanonicalReviewFile } from "../core/review/canonicalFile";
+import { projectReviewDocument } from "../core/review/document";
 import { toInternalVcsAdapter } from "./runExtension";
 import type {
   ExtensionVcsFileSourceRequest,
   ExtensionVcsPatchResult,
+  ExtensionVcsSkippedFile,
 } from "../extension-api/types";
 
 const ADDED_FILE_PATCH = [
@@ -27,6 +31,19 @@ function baseResult(overrides: Partial<ExtensionVcsPatchResult> = {}): Extension
     patchText: "",
     ...overrides,
   };
+}
+
+/** Convert one skipped entry and project it into the semantic file the review addresses. */
+function projectTestSkippedFile(entry: Omit<ExtensionVcsSkippedFile, "kind">) {
+  const result = toInternalVcsPatchResult(
+    baseResult({ extraFiles: [{ kind: "skipped", ...entry }] }),
+  );
+  return projectReviewDocument(result.extraFiles ?? [], { sourceLabel: "/repo" }).files[0]!;
+}
+
+/** Whether a reader that receives the file over a transport accepts it as published. */
+function acceptedAfterTransport(file: ReturnType<typeof projectTestSkippedFile>) {
+  return parseCanonicalReviewFile(JSON.parse(JSON.stringify(file)), { fileKey: file.key }).ok;
 }
 
 describe("published source readers", () => {
@@ -292,7 +309,7 @@ describe("published extra files", () => {
     expect(file?.isUntracked).toBe(true);
     expect(file?.stats).toEqual({ additions: 1, deletions: 0 });
     expect(file?.metadata.type).toBe("new");
-    // Patch entries share the result's source and byte readers; skipped ones cannot.
+    // Patch entries share the result's source and byte readers; a size skip cannot.
     expect(file?.sourceFetcher).toBeDefined();
     expect(await file?.byteFetcher?.getBytes("new")).toEqual(new Uint8Array([104, 105]));
   });
@@ -312,6 +329,7 @@ describe("published extra files", () => {
           },
         ],
         readFileSource: async () => "unreachable",
+        readFileBytes: async () => new Uint8Array(),
       }),
     );
 
@@ -323,6 +341,7 @@ describe("published extra files", () => {
     expect(file?.statsTruncated).toBe(true);
     expect(file?.metadata.hunks).toHaveLength(0);
     expect(file?.sourceFetcher).toBeUndefined();
+    expect(file?.byteFetcher).toBeUndefined();
   });
 
   test("defaults a skipped file to a modification with no counted lines", () => {
@@ -352,6 +371,159 @@ describe("published extra files", () => {
       "/repo:0:big.txt",
       "/repo:1:note.txt",
     ]);
+  });
+
+  // Intent: a whitespace-only file is not a size skip, and under the applied mode it changed
+  // no lines, whatever counts the adapter measured without that mode. Its two sides exist, so a
+  // file view can still read them.
+  test("label a whitespace-only skipped file without claiming a size, keeping its blob ids and readers", async () => {
+    const result = toInternalVcsPatchResult(
+      baseResult({
+        readFileSource: async (request) => `${request.side} text`,
+        readFileBytes: async () => new Uint8Array([104, 105]),
+        extraFiles: [
+          {
+            kind: "skipped",
+            path: "spaced.ts",
+            reason: "whitespace-only",
+            oldObjectId: "1111111",
+            newObjectId: "2222222",
+            stats: { additions: 4, deletions: 4 },
+            statsTruncated: true,
+          },
+        ],
+      }),
+    );
+
+    const [file] = result.extraFiles ?? [];
+    expect(file?.skipReason).toBe("whitespace-only");
+    expect(file?.isTooLarge).toBeFalsy();
+    expect(file?.stats).toEqual({ additions: 0, deletions: 0 });
+    expect(file?.statsTruncated).toBeUndefined();
+    expect(file?.metadata.prevObjectId).toBe("1111111");
+    expect(file?.metadata.newObjectId).toBe("2222222");
+    expect(await file?.sourceFetcher?.getFullText("new")).toBe("new text");
+    expect(await file?.byteFetcher?.getBytes("old")).toEqual(new Uint8Array([104, 105]));
+  });
+
+  // Intent: an adapter written against a newer API still loads, and its file never reads as
+  // too large; only a reason that is not a non-empty string is refused.
+  test("accept an unknown skip reason as unrecognized and refuse a missing one", () => {
+    const result = toInternalVcsPatchResult(
+      baseResult({
+        readFileSource: async () => "unreachable",
+        readFileBytes: async () => new Uint8Array(),
+        extraFiles: [{ kind: "skipped", path: "later.ts", reason: "vendored" as "too-large" }],
+      }),
+    );
+
+    expect(result.extraFiles?.[0]?.skipReason).toBe("unrecognized");
+    expect(result.extraFiles?.[0]?.isTooLarge).toBeFalsy();
+    // A reason this Hunk cannot name says nothing about whether the content is safe to read.
+    expect(result.extraFiles?.[0]?.sourceFetcher).toBeUndefined();
+    expect(result.extraFiles?.[0]?.byteFetcher).toBeUndefined();
+    for (const reason of ["", 7, undefined]) {
+      expect(() =>
+        toInternalVcsPatchResult(
+          baseResult({
+            extraFiles: [{ kind: "skipped", path: "x.ts", reason: reason as "too-large" }],
+          }),
+        ),
+      ).toThrow("skipped file reason must be a non-empty string");
+    }
+  });
+
+  // Intent: a skipped file has no hunks to hash, so its blob ids are what tell a re-edit apart.
+  // They travel in the header Git writes for a hunk-free file, so a reader that recomputes the
+  // identity from the published file agrees with the producer.
+  test("give a skipped file with blob ids Git's header-only patch, so a re-edit changes its identity", () => {
+    const before = projectTestSkippedFile({
+      path: "spaced.ts",
+      reason: "whitespace-only",
+      oldObjectId: "1111111",
+      newObjectId: "2222222",
+    });
+    const reEdited = projectTestSkippedFile({
+      path: "spaced.ts",
+      reason: "whitespace-only",
+      oldObjectId: "1111111",
+      newObjectId: "3333333",
+    });
+    const withoutIds = projectTestSkippedFile({ path: "spaced.ts", reason: "whitespace-only" });
+
+    expect(before.patch).toBe("diff --git a/spaced.ts b/spaced.ts\nindex 1111111..2222222\n");
+    expect(before.hunks).toEqual([]);
+    expect(reEdited.key).toBe(before.key);
+    expect(reEdited.contentIdentity).not.toBe(before.contentIdentity);
+    expect(withoutIds.contentIdentity).not.toBe(before.contentIdentity);
+    expect(acceptedAfterTransport(before)).toBe(true);
+    expect(extractHunk(before.patch, 0)).toBeUndefined();
+  });
+
+  // Intent: identities persist across builds (saved viewed marks, a running daemon), so a
+  // skipped file that declares no ids keeps the patch and the digest earlier builds gave it.
+  test("keep an empty patch and the earlier identity for a skipped file without blob ids", () => {
+    const file = projectTestSkippedFile({ path: "spaced.ts", reason: "whitespace-only" });
+
+    expect(file.patch).toBe("");
+    expect(file.contentIdentity).toBe("80d7b210d5994f88cb03f2607e21a38c");
+  });
+
+  test("write a renamed skipped file's rename header, an all-zero absent side, and escaped paths and ids", () => {
+    const newObjectId = "4444444\n@@ -1 +1 @@";
+    const file = projectTestSkippedFile({
+      path: "dir/tab\there.ts",
+      previousPath: "old\\name.ts",
+      reason: "whitespace-only",
+      changeType: "rename-changed",
+      newObjectId,
+    });
+
+    expect(file.path).toBe("dir/tab\there.ts");
+    expect(file.patch).toBe(
+      [
+        "diff --git a/old\\\\name.ts b/dir/tab\\there.ts",
+        "rename from old\\\\name.ts",
+        "rename to dir/tab\\there.ts",
+        `index ${"0".repeat(newObjectId.length)}..4444444\\n@@ -1 +1 @@`,
+        "",
+      ].join("\n"),
+    );
+    // The id was escaped, so it opened no hunk a copy or a search could pick up.
+    expect(extractHunk(file.patch, 0)).toBeUndefined();
+    expect(acceptedAfterTransport(file)).toBe(true);
+  });
+});
+
+describe("published whitespace acknowledgement and file order", () => {
+  test("carry an applied ignore mode and drop an acknowledged show", () => {
+    expect(toInternalVcsPatchResult(baseResult()).whitespace).toBeUndefined();
+    expect(toInternalVcsPatchResult(baseResult({ whitespace: "show" })).whitespace).toBeUndefined();
+    expect(
+      toInternalVcsPatchResult(baseResult({ whitespace: "ignore-space-change" })).whitespace,
+    ).toBe("ignore-space-change");
+    expect(() =>
+      toInternalVcsPatchResult(baseResult({ whitespace: "ignore-eol" as "show" })),
+    ).toThrow("whitespace must be");
+  });
+
+  test("normalize file order paths and refuse a malformed order", () => {
+    const result = toInternalVcsPatchResult(
+      baseResult({ fileOrder: [{ path: "a.ts\n" }, { path: "b.ts", previousPath: "c.ts\r\n" }] }),
+    );
+
+    expect(result.fileOrder).toEqual([{ path: "a.ts" }, { path: "b.ts", previousPath: "c.ts" }]);
+    expect(toInternalVcsPatchResult(baseResult()).fileOrder).toBeUndefined();
+    for (const fileOrder of [
+      "a.ts",
+      [{ previousPath: "a.ts" }],
+      [null],
+      [{ path: "a.ts", previousPath: 1 }],
+    ]) {
+      expect(() => toInternalVcsPatchResult(baseResult({ fileOrder: fileOrder as never }))).toThrow(
+        "VCS patch result fileOrder",
+      );
+    }
   });
 });
 

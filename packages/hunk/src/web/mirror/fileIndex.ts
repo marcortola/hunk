@@ -29,6 +29,7 @@ export type ReviewFileIndexEntry = Pick<
   | "changeKind"
   | "stats"
   | "flags"
+  | "skipReason"
   | "splitLineCount"
   | "unifiedLineCount"
   | "agentSummary"
@@ -46,6 +47,7 @@ export function reviewFileIndexEntry(file: ReviewFile): ReviewFileIndexEntry {
     changeKind: file.changeKind,
     stats: file.stats,
     flags: file.flags,
+    ...(file.skipReason !== undefined ? { skipReason: file.skipReason } : {}),
     splitLineCount: file.splitLineCount,
     unifiedLineCount: file.unifiedLineCount,
     hunkCount: file.hunks.length,

@@ -50,8 +50,14 @@ function projectSharedState(state: ReviewSharedState): ReviewSharedStateProjecti
   const neutralId = (id: string) =>
     [...indexByKey].reduce((value, [key, index]) => value.replaceAll(key, `@${index}`), id);
   const reveal = state.agentReveal;
+  const skipReasons = Object.fromEntries(
+    state.files.flatMap((file, index) =>
+      file.skipReason !== undefined ? [[index, file.skipReason] as const] : [],
+    ),
+  );
   return {
     files: state.files.map((file) => file.path),
+    ...(Object.keys(skipReasons).length > 0 ? { skipReasons } : {}),
     notes: state.notes.map((entry) => ({
       origin: entry.origin,
       id: neutralId(entry.note.id),

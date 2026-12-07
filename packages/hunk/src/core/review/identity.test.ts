@@ -66,6 +66,15 @@ describe("reviewFileContentIdentity", () => {
     );
   });
 
+  // Intent: identities persist across builds (saved notes, a running daemon), so adding the skip
+  // reason must leave every file without one at the digest earlier builds computed for it.
+  test("keeps the earlier digest for a file without a skip reason", () => {
+    expect(reviewFileContentIdentity(contentInput())).toBe("e0fb26535d1c1f3bbf63b22b98c77877");
+    expect(reviewFileContentIdentity(contentInput({ skipReason: "whitespace-only" }))).not.toBe(
+      reviewFileContentIdentity(contentInput()),
+    );
+  });
+
   test("changes when a flag flips without the content moving", () => {
     expect(
       reviewFileContentIdentity(

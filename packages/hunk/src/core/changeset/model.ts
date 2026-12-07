@@ -9,6 +9,7 @@
  */
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { AgentFileContext } from "../../extension-api/types";
+import type { ReviewFileSkipReason } from "../review/types";
 import type { FileByteFetcher, FileSourceFetcher } from "./fileSource";
 
 /** One loaded review sidecar: the changeset summary plus every annotated file it names. */
@@ -34,6 +35,8 @@ export interface DiffFile {
   isUntracked?: boolean;
   isBinary?: boolean;
   isTooLarge?: boolean;
+  // Why the source left the hunks out for a reason other than size; `isTooLarge` marks size.
+  skipReason?: ReviewFileSkipReason;
   statsTruncated?: boolean;
   // Optional capability for fetching the file's full text on either side.
   // Loaders attach this when source content is reachable; absent when not.

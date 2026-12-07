@@ -6,11 +6,13 @@ import {
   serializeTestSessionWireCorpus,
 } from "../../../../../test/helpers/session-wire-corpus";
 import { HUNK_SESSION_DAEMON_VERSION } from "../protocol";
+import { parseReviewSharedState } from "../reviewSharedState";
 import { parseSessionRegistration, parseSessionSnapshot } from "./wire";
 
 /**
  * Guards `HUNK_SESSION_DAEMON_VERSION`: the daemon and every window exchange this revision in the
- * signed hello and require an exact match, so any change to what a session puts on the wire must
+ * signed hello and require an exact match, so any change to what a session puts on the wire —
+ * its registration, its snapshot, or the review shared state the daemon reads from it — must
  * bump it. The fixture filename embeds the revision; a payload change against an existing fixture
  * for the current revision is the failure this test exists to produce.
  */
@@ -28,7 +30,12 @@ describe("session wire snapshot", () => {
       const wireSnapshot = JSON.parse(JSON.stringify(entry.snapshot));
       expect(parseSessionRegistration(wireRegistration), entry.name).toEqual(wireRegistration);
       expect(parseSessionSnapshot(wireSnapshot), entry.name).toEqual(wireSnapshot);
+      if (entry.sharedState) {
+        const wireSharedState = JSON.parse(JSON.stringify(entry.sharedState));
+        expect(parseReviewSharedState(wireSharedState), entry.name).toEqual(wireSharedState);
+      }
     }
+    expect(corpus.some((entry) => entry.sharedState !== undefined)).toBe(true);
   });
 
   test(`the wire corpus matches ${FIXTURE_NAME}`, () => {

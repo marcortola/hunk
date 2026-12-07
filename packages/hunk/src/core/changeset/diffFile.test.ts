@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { parseDiffFromFile, type FileDiffMetadata } from "@pierre/diffs";
-import { buildDiffFile, countDiffStats, createSkippedLargeMetadata } from "./diffFile";
+import { buildDiffFile, countDiffStats, createSkippedDiffMetadata } from "./diffFile";
 import { replaceExtensionFileLanguages } from "../documents/fileLanguage";
 
 afterEach(() => {
@@ -136,15 +136,15 @@ describe("change-block line pairing", () => {
   });
 });
 
-describe("createSkippedLargeMetadata", () => {
+describe("createSkippedDiffMetadata", () => {
   test("produces partial, hunk-free placeholder metadata with a stable cache key", () => {
-    const metadata = createSkippedLargeMetadata("big.ts", "change");
+    const metadata = createSkippedDiffMetadata("big.ts", "change");
     expect(metadata).toMatchObject({
       name: "big.ts",
       type: "change",
       hunks: [],
       isPartial: true,
     });
-    expect(metadata.cacheKey).toBe("big.ts:large-diff-skipped");
+    expect(metadata.cacheKey).toBe("big.ts:diff-skipped");
   });
 });

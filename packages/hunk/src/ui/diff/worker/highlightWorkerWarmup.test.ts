@@ -32,6 +32,24 @@ describe("highlight worker warm-up", () => {
     expect(highlightWarmupLanguages([{ ...binary!, isTooLarge: true }])).toEqual([]);
   });
 
+  test("leaves out files that render no hunks", () => {
+    const hunkFree = {
+      ...createTestDiffFile({
+        id: "spaces",
+        path: "spaces.py",
+        before: "x = 1\n",
+        after: "x = 1\n",
+      }),
+      language: "python",
+      skipReason: "whitespace-only" as const,
+    };
+    expect(hunkFree.metadata.hunks).toHaveLength(0);
+
+    expect(highlightWarmupLanguages([hunkFree, ...filesFor(["typescript"])])).toEqual([
+      "typescript",
+    ]);
+  });
+
   test("preloads one grammar per message with the resolved syntax theme", async () => {
     const preloads: Array<{ language: string; theme: string }> = [];
     const warmed = warmHighlightWorker(

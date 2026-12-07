@@ -46,6 +46,8 @@ A `load` result is patch text plus how to label it. Everything else on it is opt
 | `readFileSource` | exact whole-file contents, for context expansion and highlighting |
 | `readFileBytes`  | exact file bytes, binary files included, for byte-based previews  |
 | `extraFiles`     | files reviewed outside the patch, including skipped placeholders  |
+| `whitespace`     | the whitespace mode the diff applied, so Hunk can say so          |
+| `fileOrder`      | your own file order, to place `extraFiles` among the patch files  |
 
 `untrackedPaths` is the shorthand: list the repo-root-relative paths your VCS reports as unknown and Hunk synthesizes the added-file diffs for you, skipping binaries and files too large to render. Honor `input.options.excludeUntracked` when you do, so `--exclude-untracked` still means what it says. The other two are covered below.
 
@@ -165,9 +167,31 @@ extraFiles: [
 ];
 ```
 
-`readFileSource` covers the patch entries too; a skipped entry has no content to read, so it never gets a source reader.
+`readFileSource` and `readFileBytes` cover the patch entries too, and `"whitespace-only"` entries, whose two sides still exist. Any other skipped entry has no content Hunk should read, so it never gets a reader.
 
 `untrackedPaths` remains the shorthand for the common case: list the paths your VCS calls unknown and Hunk synthesizes the added-file diffs from the working copy, skipping binaries and files too large to render. Use `extraFiles` instead only when your VCS renders those files better than a plain read would.
+
+Extra files follow the patch's files unless the result also carries `fileOrder`, your backend's order for the whole review as `{ path, previousPath? }` entries. Hunk places each extra file before the first patch file ranked after it and never reorders the patch's own files. An entry that matches no file is ignored, a repeated entry keeps its first position, and an extra file the list leaves out still follows the patch's files. Files from `untrackedPaths` always come last, even when `fileOrder` names them. A review sidecar's order wins over both. `fileOrder` and `reason` values other than `"too-large"` require API version 34.
+
+## Whitespace
+
+`input.options.whitespace` asks for `"show"` (the default), `"ignore-space-change"` or `"ignore-all-space"`, named after Git's long options. Hunk asks; your adapter decides. When your diff applied an ignore mode, set `whitespace` on the result to the mode it applied, and Hunk tells the reviewer whitespace is being ignored. Leave it off, or return `"show"`, when your backend cannot ignore whitespace: Hunk then claims nothing.
+
+A file whose only changes the mode ignores drops out of an ignoring diff. Report it as a skipped entry with reason `"whitespace-only"`, so it stays listed in place with an "Only whitespace changed." placeholder instead of vanishing:
+
+```ts
+extraFiles: [
+  {
+    kind: "skipped",
+    path: "src/settings.json",
+    reason: "whitespace-only",
+    oldObjectId: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    newObjectId: "8b137891791fe96927ad78e64b0aad7bded08bdc",
+  },
+];
+```
+
+Hunk counts no changed lines for such a file, whatever `stats` say. `oldObjectId` and `newObjectId` are optional full blob ids of the two sides; send them when your backend knows them. Hunk writes them into the file's patch as the header-only `index` line Git would write, so editing the file again clears its viewed mark. A file your diff keeps with no hunks — a rename or mode change whose content changed only in whitespace — needs no entry: Hunk labels it from the blob ids on its `index` line, but only under an ignore mode you acknowledged, since without one a missing hunk proves nothing. A `"whitespace-only"` entry is your own claim about that file, like `"too-large"`, so Hunk shows it as whitespace-only whatever mode you acknowledged. The claim holds only for a file whose content changed (`changeType` `"change"` or `"rename-changed"`); an added or deleted file claimed as whitespace-only shows the neutral skipped placeholder instead. Hunk renders a skip reason it does not know as a neutral placeholder, so a newer adapter still loads on an older Hunk.
 
 ## Moved lines
 

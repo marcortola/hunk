@@ -15,6 +15,29 @@ export type ReviewSide = "old" | "new";
 export type ReviewLineRange = readonly [number, number];
 export type ReviewFileChangeKind = "change" | "rename-pure" | "rename-changed" | "new" | "deleted";
 
+/**
+ * Every way a review source can treat whitespace when it computes the diff, named after Git's
+ * long options. `show` is the default. Validators read this list, and the union derives from
+ * it, so a new mode cannot be left out of either.
+ */
+export const REVIEW_WHITESPACE_MODES = ["show", "ignore-space-change", "ignore-all-space"] as const;
+
+/** How a review source treated whitespace when it computed the diff. */
+export type ReviewWhitespaceMode = (typeof REVIEW_WHITESPACE_MODES)[number];
+
+/**
+ * Every reason a review source can give for leaving a file's hunks out on purpose, other than
+ * size. Validators read this list, and the union derives from it.
+ *
+ * `whitespace-only` marks a file whose only changes the acknowledged whitespace mode ignores.
+ * `unrecognized` marks a reason the source named that this Hunk does not know, rendered
+ * neutrally. Size keeps its own `flags.tooLarge`, so this never says `too-large`.
+ */
+export const REVIEW_FILE_SKIP_REASONS = ["whitespace-only", "unrecognized"] as const;
+
+/** Why a review source left a file's hunks out on purpose, other than size. */
+export type ReviewFileSkipReason = (typeof REVIEW_FILE_SKIP_REASONS)[number];
+
 export interface ReviewLineAddress {
   side: ReviewSide;
   line: number;
@@ -144,6 +167,8 @@ export interface ReviewFile {
   agentSummary?: string;
   stats: ReviewFileStats;
   flags: ReviewFileFlags;
+  /** Why the source left this file's hunks out, when it did so for a reason other than size. */
+  skipReason?: ReviewFileSkipReason;
   /**
    * The file's unified diff text, as the producer that loaded it supplied it.
    *

@@ -34,14 +34,16 @@
  */
 import { parseReviewGeneration } from "../core/review/generationOrder";
 import { reviewNoteWithinSizeLimit } from "../core/review/noteSize";
-import type {
-  ReviewFileChangeKind,
-  ReviewFileFlags,
-  ReviewFileStats,
-  ReviewLineRange,
-  ReviewNote,
-  ReviewRangeAnchor,
-  ReviewSide,
+import {
+  REVIEW_FILE_SKIP_REASONS,
+  type ReviewFileChangeKind,
+  type ReviewFileFlags,
+  type ReviewFileSkipReason,
+  type ReviewFileStats,
+  type ReviewLineRange,
+  type ReviewNote,
+  type ReviewRangeAnchor,
+  type ReviewSide,
 } from "../core/review/types";
 import { asRecord, hasExactKeys, utf8ByteLength } from "../core/review/validation";
 import {
@@ -97,6 +99,8 @@ export interface ReviewSharedFile {
   language?: string;
   stats: ReviewFileStats;
   flags: ReviewFileFlags;
+  /** Why the source left this file's hunks out, other than size. */
+  skipReason?: ReviewFileSkipReason;
   splitLineCount: number;
   unifiedLineCount: number;
   contentIdentity: string;
@@ -397,6 +401,7 @@ function isSharedFile(value: unknown): value is ReviewSharedFile {
         {
           previousPath: record.previousPath,
           language: record.language,
+          skipReason: record.skipReason,
           agentSummary: record.agentSummary,
           agentContext: record.agentContext,
         },
@@ -414,6 +419,8 @@ function isSharedFile(value: unknown): value is ReviewSharedFile {
     optionalString(record.language) &&
     optionalString(record.agentSummary) &&
     (record.agentContext === undefined || record.agentContext === true) &&
+    (record.skipReason === undefined ||
+      REVIEW_FILE_SKIP_REASONS.includes(record.skipReason as ReviewFileSkipReason)) &&
     CHANGE_KINDS.includes(record.changeKind as ReviewFileChangeKind) &&
     stats !== undefined &&
     hasExactKeys(stats, ["additions", "deletions", "truncated"]) &&

@@ -435,6 +435,8 @@ const STATIC_DIFF_MESSAGES: Record<ReviewEmptyDiffReason, string> = {
   "new-file": "No textual changes.",
   "deleted-file": "No textual changes.",
   "no-hunks": "No textual changes.",
+  "whitespace-only": "Only whitespace changed.",
+  skipped: "Skipped by the review source.",
 };
 
 /** Explain one file with nothing to render, in static pager wording. */
@@ -444,6 +446,7 @@ function staticEmptyDiffMessage(file: DiffFile) {
       changeKind: file.metadata.type,
       binary: Boolean(file.isBinary),
       tooLarge: Boolean(file.isTooLarge),
+      skipReason: file.skipReason,
     })
   ];
 }

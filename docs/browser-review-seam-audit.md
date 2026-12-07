@@ -129,6 +129,13 @@ defaults; viewed files join it in M2b. Selection stays per-surface and is not tr
   `plannedRowText.ts` and `staticDiffPager.ts` keep their own wording and share the reason; fixture
   `binary-rename-with-no-rows`. The static pager's own order put storage first, so a renamed
   binary or oversized rename now reports as a rename there too.
+  _Amended (extension API 34)_: a file the review source skipped for a reason other than size
+  carries that reason on `ReviewFile.skipReason`, so the precedence is now `rename-only` ->
+  `binary` -> `too-large` -> `whitespace-only` or `skipped` -> `new-file` -> `deleted-file` ->
+  `no-hunks`. `whitespace-only` needs a content change (`change` or `rename-changed`); any other
+  skipped file, and every reason this Hunk does not recognize, reads as the neutral `skipped`.
+  Fixtures `whitespace-only-*`, `whitespace-label-skips-*`, `adapter-skipped-*`, and the
+  shared-state `shared-skip-reasons-by-file`.
 - **A9. STML tag vocabulary — parse shared, tag semantics forked.** Terminal
   `ui/lib/stml/layout.ts` handles the full vocabulary; web `ReviewNote.tsx` handles a subset
   (everything else flattens to `<span>`) and accepts a `<tag>` alias the terminal lacks. Fix:

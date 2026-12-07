@@ -30,6 +30,18 @@ function createTestSharedState(): ReviewSharedState {
         contentIdentity: "content:1",
         agentSummary: "Renamed and tightened.",
       },
+      {
+        key: "file:cc",
+        path: "src/spaced.ts",
+        changeKind: "change",
+        language: "typescript",
+        stats: { additions: 0, deletions: 0, truncated: false },
+        flags: { untracked: false, binary: false, tooLarge: false, partial: false },
+        skipReason: "whitespace-only",
+        splitLineCount: 0,
+        unifiedLineCount: 0,
+        contentIdentity: "content:2",
+      },
     ],
     notes: [
       {
@@ -89,6 +101,10 @@ describe("parseReviewSharedState", () => {
     expect(
       parseReviewSharedState({ ...createTestSharedState(), protocolVersion: 99 }),
     ).toBeUndefined();
+
+    const unknownSkip = createTestSharedState();
+    unknownSkip.files[1] = { ...unknownSkip.files[1]!, skipReason: "too-large" as never };
+    expect(parseReviewSharedState(unknownSkip)).toBeUndefined();
 
     const orphanNote = createTestSharedState();
     orphanNote.notes[0]!.note.fileKey = "file:bb";

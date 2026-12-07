@@ -1,5 +1,6 @@
 import type {
   ExtensionReviewDescriptor,
+  ExtensionVcsFileOrderEntry,
   ExtensionVcsStatusCapability,
   ExtensionVcsHistoryCommit,
   ExtensionVcsHistoryInput,
@@ -17,6 +18,7 @@ import type {
   VcsStashShowCommandInput,
 } from "../run/commandInputs";
 import type { BuildDiffFileOptions } from "../changeset/diffFile";
+import type { ReviewWhitespaceMode } from "../review/types";
 
 export type VcsId = string;
 
@@ -95,6 +97,10 @@ export interface VcsPatchResult {
   byteFetcherBuilder?: BuildDiffFileOptions["byteFetcherBuilder"];
   /** Diff files built from the result's declarative `extraFiles` entries. */
   extraFiles?: DiffFile[];
+  /** The ignore mode the adapter acknowledged applying; absent when it showed whitespace. */
+  whitespace?: Exclude<ReviewWhitespaceMode, "show">;
+  /** The backend's file order with normalized paths, used only to place `extraFiles`. */
+  fileOrder?: ExtensionVcsFileOrderEntry[];
 }
 
 /** Complete ordered VCS capability set used throughout one session. */

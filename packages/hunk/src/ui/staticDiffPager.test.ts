@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { renderStaticDiffPager } from "./staticDiffPager";
+import { renderStaticDiff, renderStaticDiffPager } from "./staticDiffPager";
+import { createTestDiffFile } from "../../../../test/helpers/diff-helpers";
+import type { DiffFile } from "../core/changeset/model";
 
 function stripAnsi(text: string) {
   return text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
@@ -140,6 +142,30 @@ describe("static diff pager", () => {
     );
     expect(plain).toContain("a/notes.txt modified +1 -1");
     expect(plain).toContain("new");
+  });
+
+  // Intent: a skip the review source explains is never worded as a size skip.
+  test("explains whitespace-only and source-skipped files without claiming a size", async () => {
+    const hunkFree = (id: string, skipReason: DiffFile["skipReason"]): DiffFile => {
+      const file = createTestDiffFile({ id, path: `${id}.ts`, before: "a\n", after: "b\n" });
+      return { ...file, skipReason, metadata: { ...file.metadata, hunks: [] } };
+    };
+    const output = await renderStaticDiff(
+      {
+        id: "skips",
+        sourceLabel: "/repo",
+        title: "skips",
+        files: [hunkFree("spaced", "whitespace-only"), hunkFree("later", "unrecognized")],
+      },
+      {},
+      { color: false, terminalColumns: 80 },
+    );
+    const [spaced, later] = output.split("\n\n");
+
+    expect(spaced).toContain("Only whitespace changed.");
+    expect(later).toContain("later.ts");
+    expect(later).toContain("Skipped");
+    expect(output.toLowerCase()).not.toContain("too large");
   });
 
   test("honors configured hidden line numbers and hunk headers", async () => {

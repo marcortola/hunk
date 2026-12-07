@@ -108,6 +108,19 @@ describe("projectReviewDocument", () => {
   });
 });
 
+describe("projectReviewDocument skip reasons", () => {
+  test("carries each file's skip reason", () => {
+    const files = [
+      testFile("alpha"),
+      { ...testFile("beta"), skipReason: "whitespace-only" as const },
+    ];
+
+    const document = projectReviewDocument(files);
+    expect(document.files[0]).not.toHaveProperty("skipReason");
+    expect(document.files[1]!.skipReason).toBe("whitespace-only");
+  });
+});
+
 describe("reviewEmptyDiffReason", () => {
   const plain = { changeKind: "change", binary: false, tooLarge: false } as const;
 
@@ -118,6 +131,28 @@ describe("reviewEmptyDiffReason", () => {
     expect(reviewEmptyDiffReason({ ...plain, changeKind: "new" })).toBe("new-file");
     expect(reviewEmptyDiffReason({ ...plain, changeKind: "deleted" })).toBe("deleted-file");
     expect(reviewEmptyDiffReason({ ...plain, changeKind: "rename-pure" })).toBe("rename-only");
+    expect(reviewEmptyDiffReason({ ...plain, skipReason: "whitespace-only" })).toBe(
+      "whitespace-only",
+    );
+    expect(reviewEmptyDiffReason({ ...plain, skipReason: "unrecognized" })).toBe("skipped");
+  });
+
+  // Intent: only content that changed can have changed only in whitespace, and a size skip
+  // keeps its own explanation over any reason an adapter gave.
+  test("keeps a skip reason to the files it can describe", () => {
+    expect(
+      reviewEmptyDiffReason({
+        ...plain,
+        changeKind: "rename-changed",
+        skipReason: "whitespace-only",
+      }),
+    ).toBe("whitespace-only");
+    expect(
+      reviewEmptyDiffReason({ ...plain, changeKind: "new", skipReason: "whitespace-only" }),
+    ).toBe("skipped");
+    expect(reviewEmptyDiffReason({ ...plain, tooLarge: true, skipReason: "whitespace-only" })).toBe(
+      "too-large",
+    );
   });
 
   test("lets what the change is outrank how it is stored", () => {

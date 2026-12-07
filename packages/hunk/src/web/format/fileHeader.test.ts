@@ -64,6 +64,23 @@ describe("webFileStateChip", () => {
     );
   });
 
+  // Intent: a file an adapter skipped for a reason this Hunk does not know never claims a size.
+  test("names a skipped file neutrally and a whitespace-only one by what changed", () => {
+    const skipped = webFileStateChip({
+      changeKind: "change",
+      untracked: false,
+      emptyReason: "skipped",
+    });
+    const whitespace = webFileStateChip({
+      changeKind: "change",
+      untracked: false,
+      emptyReason: "whitespace-only",
+    });
+
+    expect(skipped).toBe("skipped by source");
+    expect(whitespace).toBe("whitespace only");
+  });
+
   test("adds a binary file's sizes when given", () => {
     expect(
       webFileStateChip({

@@ -160,6 +160,7 @@ export function planReviewFileRender(
         changeKind: file.changeKind,
         binary: file.flags.binary,
         tooLarge: file.flags.tooLarge,
+        skipReason: file.skipReason,
       }),
       gaps: [],
       reservedRows: { split: 1, unified: 1 },

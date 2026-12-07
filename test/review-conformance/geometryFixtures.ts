@@ -7,7 +7,9 @@
  * they are the inputs the deleted copies got wrong.
  */
 import { createTestDiffFile, lines } from "../helpers/diff-helpers";
+import { labelWhitespaceOnlyDiffFiles } from "../../packages/hunk/src/core/changeset/diffFile";
 import type { DiffFile } from "../../packages/hunk/src/core/changeset/model";
+import { toInternalVcsPatchResult } from "../../packages/hunk/src/extensions/vcsPatchResult";
 import type { ReviewGeometryFixture } from "./types";
 
 /** Twelve numbered lines, the base every geometry fixture edits. */
@@ -35,6 +37,40 @@ function parsed(input: {
       path: input.path ?? `${input.id}.ts`,
     }),
   ];
+}
+
+/** Blob ids that name two different contents, as Git's `index` line reports them. */
+const OLD_OBJECT_ID = "1".repeat(40);
+const NEW_OBJECT_ID = "2".repeat(40);
+const ZERO_OBJECT_ID = "0".repeat(40);
+
+/**
+ * Build one hunk-free file the way an ignore-whitespace patch leaves it, then label it the
+ * way the VCS loader does for an adapter that acknowledged `ignore-all-space`.
+ */
+function hunkFreeUnderIgnoreWhitespace(
+  id: string,
+  override: (file: DiffFile) => DiffFile,
+): DiffFile[] {
+  const [file] = parsed({ id, before: lines(...BASE_LINES), after: lines(...BASE_LINES) });
+  const hunkFree = override({
+    ...file!,
+    metadata: {
+      ...file!.metadata,
+      type: "change",
+      hunks: [],
+      prevObjectId: OLD_OBJECT_ID,
+      newObjectId: NEW_OBJECT_ID,
+    },
+  });
+  return labelWhitespaceOnlyDiffFiles([hunkFree], "ignore-all-space");
+}
+
+/** The hand-written expectation for one hunk-free file with the given empty-diff reason. */
+function hunkFreeExpectation(path: string, emptyDiffReason: string) {
+  return {
+    files: [{ path, gaps: [], hunkRanges: [], defaultNoteTargets: [], emptyDiffReason }],
+  };
 }
 
 const PURE_INSERTION_AFTER = edited((values) => [
@@ -236,5 +272,127 @@ export const REVIEW_GEOMETRY_FIXTURES: readonly ReviewGeometryFixture[] = [
         },
       ],
     },
+  },
+  {
+    id: "whitespace-only-rename",
+    findings: ["A8"],
+    description:
+      "A rename whose content changed only in whitespace: the ignore mode dropped every hunk, so every surface says only whitespace changed.",
+    build: () =>
+      hunkFreeUnderIgnoreWhitespace("spaced", (file) => ({
+        ...file,
+        previousPath: "old-spaced.ts",
+        metadata: { ...file.metadata, type: "rename-changed" },
+      })),
+    expected: hunkFreeExpectation("spaced.ts", "whitespace-only"),
+  },
+  {
+    id: "whitespace-only-mode-change",
+    findings: ["A8"],
+    description:
+      "A mode change whose content changed only in whitespace keeps its header without hunks and reads as whitespace-only.",
+    build: () =>
+      hunkFreeUnderIgnoreWhitespace("script", (file) => ({
+        ...file,
+        metadata: { ...file.metadata, prevMode: "100644", mode: "100755" },
+      })),
+    expected: hunkFreeExpectation("script.ts", "whitespace-only"),
+  },
+  {
+    id: "whitespace-label-skips-binary",
+    findings: ["A8"],
+    description:
+      "A hunk-free binary file under an ignore mode stays binary: Git drops no whitespace from binary content.",
+    build: () => hunkFreeUnderIgnoreWhitespace("blob", (file) => ({ ...file, isBinary: true })),
+    expected: hunkFreeExpectation("blob.ts", "binary"),
+  },
+  {
+    id: "whitespace-label-skips-empty-new-file",
+    findings: ["A8"],
+    description:
+      "An empty new file has no old blob, so the ignore mode cannot explain its missing hunks.",
+    build: () =>
+      hunkFreeUnderIgnoreWhitespace("fresh", (file) => ({
+        ...file,
+        metadata: { ...file.metadata, type: "new", prevObjectId: ZERO_OBJECT_ID },
+      })),
+    expected: hunkFreeExpectation("fresh.ts", "new-file"),
+  },
+  {
+    id: "whitespace-label-skips-deleted-file",
+    findings: ["A8"],
+    description: "A deleted empty file has no new blob and stays a deletion.",
+    build: () =>
+      hunkFreeUnderIgnoreWhitespace("gone", (file) => ({
+        ...file,
+        metadata: { ...file.metadata, type: "deleted", newObjectId: ZERO_OBJECT_ID },
+      })),
+    expected: hunkFreeExpectation("gone.ts", "deleted-file"),
+  },
+  {
+    id: "whitespace-label-skips-pure-rename",
+    findings: ["A8"],
+    description: "A pure rename changed no content, so it stays a rename under an ignore mode.",
+    build: () =>
+      hunkFreeUnderIgnoreWhitespace("moved", (file) => ({
+        ...file,
+        previousPath: "old-moved.ts",
+        metadata: {
+          ...file.metadata,
+          type: "rename-pure",
+          prevObjectId: undefined,
+          newObjectId: undefined,
+        },
+      })),
+    expected: hunkFreeExpectation("moved.ts", "rename-only"),
+  },
+  {
+    id: "adapter-skipped-whitespace-only-file",
+    findings: ["A8"],
+    description:
+      "A file the review source left out as whitespace-only reads as whitespace-only, never as too large.",
+    build: () =>
+      hunkFreeUnderIgnoreWhitespace("left-out", (file) => ({
+        ...file,
+        skipReason: "whitespace-only",
+      })),
+    expected: hunkFreeExpectation("left-out.ts", "whitespace-only"),
+  },
+  {
+    id: "adapter-skipped-whitespace-only-file-with-blob-ids",
+    findings: ["A8"],
+    description:
+      "A left-out whitespace-only file whose blob ids ride on Git's header-only patch: the header is no hunk, so every surface still draws no rows and says only whitespace changed.",
+    build: () =>
+      toInternalVcsPatchResult({
+        repoRoot: "/repo",
+        sourceLabel: "/repo",
+        title: "adapter review",
+        patchText: "",
+        extraFiles: [
+          {
+            kind: "skipped",
+            path: "re-edited.ts",
+            previousPath: "original.ts",
+            changeType: "rename-changed",
+            reason: "whitespace-only",
+            oldObjectId: OLD_OBJECT_ID,
+            newObjectId: NEW_OBJECT_ID,
+          },
+        ],
+      }).extraFiles ?? [],
+    expected: hunkFreeExpectation("re-edited.ts", "whitespace-only"),
+  },
+  {
+    id: "adapter-skipped-for-an-unrecognized-reason",
+    findings: ["A8"],
+    description:
+      "A file skipped for a reason this Hunk does not know reads as a neutral skip, never as too large.",
+    build: () =>
+      hunkFreeUnderIgnoreWhitespace("mystery", (file) => ({
+        ...file,
+        skipReason: "unrecognized",
+      })),
+    expected: hunkFreeExpectation("mystery.ts", "skipped"),
   },
 ];
