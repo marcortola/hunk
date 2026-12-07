@@ -12,6 +12,7 @@ import {
 } from "../core/changeset/fileSource";
 import type { DiffFile } from "../core/changeset/model";
 import type { ReviewWhitespaceMode } from "../core/review/types";
+import { asRecord } from "../core/review/validation";
 import type { VcsPatchResult } from "../core/vcs/types";
 import type {
   ExtensionVcsExtraFile,
@@ -163,11 +164,6 @@ const WHITESPACE_MODES: readonly ReviewWhitespaceMode[] = [
   "ignore-all-space",
 ];
 
-/** True for a plain object an adapter returned, as opposed to an array or a primitive. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** Validate an optional string field of a patch result, naming it in the failure. */
 function optionalString(value: unknown, field: string): string | undefined {
   if (value !== undefined && typeof value !== "string") {
@@ -208,8 +204,9 @@ function validateFileOrder(value: unknown): ExtensionVcsFileOrderEntry[] | undef
     throw new Error("VCS patch result fileOrder must be an array.");
   }
 
-  return value.map((entry) => {
-    if (!isRecord(entry) || typeof entry.path !== "string") {
+  return value.map((item: unknown) => {
+    const entry = asRecord(item);
+    if (!entry || typeof entry.path !== "string") {
       throw new Error("VCS patch result fileOrder entries must have a string path.");
     }
     const previousPath = optionalString(entry.previousPath, "fileOrder previousPath");

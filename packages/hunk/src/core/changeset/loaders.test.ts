@@ -227,6 +227,36 @@ const WHITESPACE_TEST_PATCH = [
 ].join("\n");
 
 /**
+ * Patch text for a typechange, which Git without `-B` writes as two sections for one path (the
+ * symlink's deletion, then the regular file's addition), followed by one ordinary edit.
+ */
+const TYPECHANGE_TEST_PATCH = [
+  "diff --git a/link b/link",
+  "deleted file mode 120000",
+  "index 1111111..0000000",
+  "--- a/link",
+  "+++ /dev/null",
+  "@@ -1 +0,0 @@",
+  "-target",
+  "\\ No newline at end of file",
+  "diff --git a/link b/link",
+  "new file mode 100644",
+  "index 0000000..2222222",
+  "--- /dev/null",
+  "+++ b/link",
+  "@@ -0,0 +1 @@",
+  "+content",
+  "diff --git a/a.ts b/a.ts",
+  "index 3333333..4444444 100644",
+  "--- a/a.ts",
+  "+++ b/a.ts",
+  "@@ -1 +1 @@",
+  "-export const a = 1;",
+  "+export const a = 2;",
+  "",
+].join("\n");
+
+/**
  * Build a published adapter that acknowledges ignore-all-space unless told otherwise and
  * reports two whitespace-only files and one too-large file outside its patch.
  */
@@ -234,9 +264,13 @@ function createTestWhitespaceAdapter(
   dir: string,
   {
     fileOrder,
+    patchText = WHITESPACE_TEST_PATCH,
+    untrackedPaths,
     whitespace = "ignore-all-space",
   }: {
     fileOrder?: ExtensionVcsFileOrderEntry[];
+    patchText?: string;
+    untrackedPaths?: string[];
     whitespace?: "show" | "ignore-all-space";
   } = {},
 ): VcsAdapter {
@@ -250,7 +284,7 @@ function createTestWhitespaceAdapter(
           repoRoot: dir,
           sourceLabel: dir,
           title: "demo working copy",
-          patchText: WHITESPACE_TEST_PATCH,
+          patchText,
           whitespace,
           extraFiles: [
             {
@@ -264,6 +298,7 @@ function createTestWhitespaceAdapter(
             { kind: "skipped", path: "d.ts", reason: "whitespace-only" },
           ],
           ...(fileOrder ? { fileOrder } : {}),
+          ...(untrackedPaths ? { untrackedPaths } : {}),
         }),
       },
     },
@@ -366,17 +401,22 @@ describe("loadAppBootstrap", () => {
     ).toBe(true);
   });
 
-  test("leaves hunk-free patch files unlabelled when the adapter applied no ignore mode", async () => {
+  // Intent: a hunk-free patch file is only inferred to be whitespace-only under an applied
+  // ignore mode, while a skipped extra's `whitespace-only` reason is the adapter's explicit
+  // per-file claim, like `too-large`, and holds whatever mode it acknowledged.
+  test("labels only the adapter's explicit whitespace-only files when it applied no ignore mode", async () => {
     const dir = createTempDir("hunk-adapter-whitespace-show-");
     const bootstrap = await loadTestAdapterReview(
       dir,
       createTestWhitespaceAdapter(dir, { whitespace: "show" }),
     );
+    const skipReasonOf = (path: string) =>
+      bootstrap.changeset.files.find((file) => file.path === path)?.skipReason;
 
     expect(bootstrap.whitespace).toBeUndefined();
-    expect(
-      bootstrap.changeset.files.find((file) => file.path === "r.ts")?.skipReason,
-    ).toBeUndefined();
+    expect(skipReasonOf("r.ts")).toBeUndefined();
+    expect(skipReasonOf("b.ts")).toBe("whitespace-only");
+    expect(skipReasonOf("d.ts")).toBe("whitespace-only");
   });
 
   // Intent: `fileOrder` interleaves extras without reordering the patch or renaming any file;
@@ -409,6 +449,39 @@ describe("loadAppBootstrap", () => {
     const idsByPath = (files: typeof ordered.changeset.files) =>
       Object.fromEntries(files.map((file) => [file.path, file.id]));
     expect(idsByPath(ordered.changeset.files)).toEqual(idsByPath(unordered.changeset.files));
+  });
+
+  // Intent: both sections of a typechange share one path, so one entry ranks them together and
+  // no extra can split them; untracked files are never ranked, even when named, and stay last.
+  test("keeps a typechange pair together and untracked files last when placing extras", async () => {
+    const dir = createTempDir("hunk-adapter-file-order-typechange-");
+    writeFileSync(join(dir, "note.txt"), "hello\n");
+    const bootstrap = await loadTestAdapterReview(
+      dir,
+      createTestWhitespaceAdapter(dir, {
+        patchText: TYPECHANGE_TEST_PATCH,
+        untrackedPaths: ["note.txt"],
+        fileOrder: [
+          { path: "note.txt" },
+          { path: "b.ts" },
+          { path: "link" },
+          { path: "d.ts" },
+          { path: "a.ts" },
+        ],
+      }),
+    );
+
+    expect(
+      bootstrap.changeset.files.map((file) => [file.path, file.metadata.type, file.isUntracked]),
+    ).toEqual([
+      ["b.ts", "change", undefined],
+      ["link", "deleted", undefined],
+      ["link", "new", undefined],
+      ["d.ts", "change", undefined],
+      ["a.ts", "change", undefined],
+      ["z.ts", "change", undefined],
+      ["note.txt", "new", true],
+    ]);
   });
 
   test("lets a sidecar's file order win over the adapter's", async () => {

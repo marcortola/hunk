@@ -137,10 +137,7 @@ function namesContent(objectId: string | undefined) {
  * content (`change` or `rename-changed`), and both blob ids name different contents, so
  * an empty new file, a deletion, a pure rename or a bare mode change never qualify.
  */
-export function isWhitespaceOnlyDiffFile(
-  file: DiffFile,
-  whitespace: ReviewWhitespaceMode | undefined,
-) {
+function isWhitespaceOnlyDiffFile(file: DiffFile, whitespace: ReviewWhitespaceMode | undefined) {
   const { metadata } = file;
   return (
     whitespace !== undefined &&

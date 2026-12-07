@@ -1003,9 +1003,12 @@ Hunk counts no changed lines for such a file, whatever `stats` say.
 `oldObjectId` and `newObjectId` are optional full blob ids of the two sides;
 send them when your backend knows them. A file your diff keeps with no hunks —
 a rename or mode change whose content changed only in whitespace — needs no
-entry: Hunk labels it from the blob ids on its `index` line. Hunk renders a
-skip reason it does not know as a neutral placeholder, so a newer adapter still
-loads on an older Hunk.
+entry: Hunk labels it from the blob ids on its `index` line, but only under an
+ignore mode you acknowledged, since without one a missing hunk proves nothing.
+A `"whitespace-only"` entry is your own claim about that file, like
+`"too-large"`, so Hunk shows it as whitespace-only whatever mode you
+acknowledged. Hunk renders a skip reason it does not know as a neutral
+placeholder, so a newer adapter still loads on an older Hunk.
 
 #### Moved lines
 

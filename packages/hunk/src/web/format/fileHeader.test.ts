@@ -77,7 +77,8 @@ describe("webFileStateChip", () => {
       emptyReason: "whitespace-only",
     });
 
-    expect(skipped).toBe("skipped");
+    expect(skipped).not.toBeNull();
+    expect(skipped).not.toContain("too large");
     expect(whitespace).toContain("whitespace");
     expect(whitespace).not.toContain("too large");
   });

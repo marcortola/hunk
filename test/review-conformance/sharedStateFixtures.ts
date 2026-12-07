@@ -4,16 +4,20 @@
  * Each fixture builds files, drives a review session host the way agents and the reviewer do,
  * and states — written from the contract, never captured — what every tier serving the
  * snapshot must report: which notes in which order, the filter and note-layer visibility,
- * agent marks by file, and the agent reveal request. Files are named by index so a consumer's
- * own file keys never leak into an expectation.
+ * agent marks by file, the agent reveal request, and why the source skipped a file's hunks.
+ * Files are named by index so a consumer's own file keys never leak into an expectation.
  */
 import type { ReviewSessionHost } from "../../packages/hunk/src/app/review/reviewSessionHost";
+import { createSkippedDiffMetadata } from "../../packages/hunk/src/core/changeset/diffFile";
 import type { DiffFile } from "../../packages/hunk/src/core/changeset/model";
+import type { ReviewFileSkipReason } from "../../packages/hunk/src/core/review/types";
 import { createTestDiffFile, lines } from "../helpers/diff-helpers";
 
 /** What one consumer made of a shared-state snapshot, with files named by index. */
 export interface ReviewSharedStateProjection {
   files: string[];
+  /** Each skipped file's reason by file index; present only when some file carries one. */
+  skipReasons?: Record<number, string>;
   notes: Array<{
     origin: string;
     id: string;
@@ -65,6 +69,17 @@ function oneHunkFile(id: string, agent: DiffFile["agent"] = null, changed = "800
     path: `src/${id}.ts`,
     agent,
   });
+}
+
+/** A file the review source left out for the given reason: hunk-free, with zero stats. */
+function skippedFile(id: string, skipReason: ReviewFileSkipReason): DiffFile {
+  const file = oneHunkFile(id);
+  return {
+    ...file,
+    stats: { additions: 0, deletions: 0 },
+    metadata: createSkippedDiffMetadata(file.path, "change"),
+    skipReason,
+  };
 }
 
 /** A forty-line file whose lines 8 and 32 changed, so it has two hunks. */
@@ -238,6 +253,27 @@ export const REVIEW_SHARED_STATE_FIXTURES: readonly ReviewSharedStateFixture[] =
     expected: {
       files: ["src/alpha.ts"],
       notes: [{ origin: "sidecar", id: "ai:@0:0", file: 0, resolution: "active", markup: true }],
+      filter: "",
+      showAgentNotes: false,
+      highlights: {},
+      agentReveal: null,
+    },
+  },
+  {
+    id: "shared-skip-reasons-by-file",
+    findings: ["A8"],
+    description:
+      "A file the source left out as whitespace-only and one it skipped for a reason Hunk does not know keep their reasons in the snapshot, so no tier mistakes either for a reviewed file or a too-large one.",
+    build: () => [
+      skippedFile("alpha", "whitespace-only"),
+      oneHunkFile("beta"),
+      skippedFile("gamma", "unrecognized"),
+    ],
+    act: () => {},
+    expected: {
+      files: ["src/alpha.ts", "src/beta.ts", "src/gamma.ts"],
+      skipReasons: { 0: "whitespace-only", 2: "unrecognized" },
+      notes: [],
       filter: "",
       showAgentNotes: false,
       highlights: {},
