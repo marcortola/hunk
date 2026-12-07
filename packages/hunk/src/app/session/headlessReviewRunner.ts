@@ -323,6 +323,7 @@ export async function runHeadlessReview(
     new ReviewSessionHost({
       files: generation.changeset.files,
       sourceLabel: generation.changeset.sourceLabel,
+      whitespace: generation.whitespace,
       showAgentNotes: generation.initialShowAgentNotes ?? false,
       stmlEnabled,
     });
@@ -424,6 +425,7 @@ export async function runHeadlessReview(
       } else {
         host.replaceFiles(adoption.bootstrap.changeset.files, {
           sourceLabel: adoption.bootstrap.changeset.sourceLabel,
+          whitespace: adoption.bootstrap.whitespace,
         });
         attachHost(host, adoption.bootstrap);
       }

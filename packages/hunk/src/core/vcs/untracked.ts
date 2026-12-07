@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { join } from "node:path";
 import { createSkippedBinaryMetadata, isProbablyBinaryFile } from "../changeset/binary";
-import { buildDiffFile, createSkippedLargeMetadata } from "../changeset/diffFile";
+import { buildDiffFile, createSkippedDiffMetadata } from "../changeset/diffFile";
 import { createFileByteFetcher, createFileSourceFetcher } from "../changeset/fileSource";
 import { inspectLargeUntrackedFile, type LargeFileCheck } from "@hunk/vcs/large-file";
 import { escapeUntrackedPatchPath } from "../../lib/patchPath";
@@ -22,7 +22,7 @@ export function buildSkippedLargeUntrackedDiffFile(
   sourcePrefix: string,
   largeFileCheck: LargeFileCheck,
 ) {
-  return buildDiffFile(createSkippedLargeMetadata(filePath, "new"), "", index, sourcePrefix, null, {
+  return buildDiffFile(createSkippedDiffMetadata(filePath, "new"), "", index, sourcePrefix, null, {
     isTooLarge: true,
     isUntracked: true,
     stats: largeFileCheck.stats,

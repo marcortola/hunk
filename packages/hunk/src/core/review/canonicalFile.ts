@@ -16,7 +16,13 @@
  */
 import { buildReviewContentManifestFile, type ReviewContentManifestFile } from "./contentManifest";
 import { recomputeReviewFileContentIdentity } from "./document";
-import type { ReviewFileChangeKind, ReviewFile, ReviewHunkBlock, ReviewHunk } from "./types";
+import type {
+  ReviewFileChangeKind,
+  ReviewFile,
+  ReviewFileSkipReason,
+  ReviewHunkBlock,
+  ReviewHunk,
+} from "./types";
 import { asRecord, hasExactKeys } from "./validation";
 
 /** One field path that disagreed, as a dotted/indexed address into the manifest entry. */
@@ -117,6 +123,7 @@ const CHANGE_KINDS: readonly ReviewFileChangeKind[] = [
   "new",
   "deleted",
 ];
+const SKIP_REASONS: readonly ReviewFileSkipReason[] = ["whitespace-only", "unrecognized"];
 
 /** Whether one value is a non-negative safe integer. */
 function isCount(value: unknown): value is number {
@@ -232,6 +239,7 @@ const FILE_OPTIONAL_FIELDS = [
   "previousPath",
   "language",
   "agentSummary",
+  "skipReason",
   "lineMoveKinds",
   "sourceIdentity",
   "sourceAttested",
@@ -264,6 +272,8 @@ function isReviewFileShape(value: unknown): value is ReviewFile {
     flags !== undefined &&
     hasExactKeys(flags, ["untracked", "binary", "tooLarge", "partial"]) &&
     Object.values(flags).every((flag) => typeof flag === "boolean") &&
+    (record.skipReason === undefined ||
+      SKIP_REASONS.includes(record.skipReason as ReviewFileSkipReason)) &&
     isString(record.patch) &&
     isCount(record.splitLineCount) &&
     isCount(record.unifiedLineCount) &&

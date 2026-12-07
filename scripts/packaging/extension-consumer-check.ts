@@ -31,7 +31,10 @@ export interface CheckExtensionConsumerOptions {
   moduleResolutions?: readonly ("nodenext" | "bundler")[];
 }
 
-/** Compile the API-v33 file-view syntax and byte-read surface as an isolated published-package consumer. */
+/**
+ * Compile the file-view syntax, byte-read and API-v34 whitespace surface as an isolated
+ * published-package consumer.
+ */
 export const FILE_VIEW_SYNTAX_CONSUMER_SOURCE: ExtensionConsumerSource = {
   name: "file-view-syntax-consumer.ts",
   text: `
@@ -44,9 +47,11 @@ import type {
   ExtensionFileViewSyntaxReference,
   ExtensionStatusSpan,
   ExtensionVcsFileBytesReader,
+  ExtensionVcsPatchResult,
+  ExtensionVcsWhitespaceMode,
 } from "hunkdiff/extension";
 
-const apiVersion: 33 = HUNK_EXTENSION_API_VERSION;
+const apiVersion: 34 = HUNK_EXTENSION_API_VERSION;
 const document = {
   id: "generated",
   text: "const answer = 42;",
@@ -79,6 +84,18 @@ export async function readNewSideBytes(input: ExtensionFileViewInput) {
 }
 export const readFileBytes: ExtensionVcsFileBytesReader = async ({ side }) =>
   side === "old" ? { kind: "too-large", maxBytes: 1 } : new Uint8Array([1]);
+const appliedWhitespace: ExtensionVcsWhitespaceMode = "ignore-all-space";
+export const whitespaceResult = {
+  repoRoot: "/repo",
+  sourceLabel: "/repo",
+  title: "repo working tree",
+  patchText: "",
+  whitespace: appliedWhitespace,
+  extraFiles: [
+    { kind: "skipped", path: "a.ts", reason: "whitespace-only", oldObjectId: "1", newObjectId: "2" },
+  ],
+  fileOrder: [{ path: "a.ts" }, { path: "b.ts", previousPath: "c.ts" }],
+} satisfies ExtensionVcsPatchResult;
 void apiVersion;
 void statusSpan;
 `,

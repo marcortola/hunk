@@ -11,7 +11,12 @@ import { createTwoFilesPatch } from "diff";
 import { resolve as resolvePath } from "node:path";
 import { findSidecarFileContext, loadSidecarContext } from "./sidecar";
 import { createSkippedBinaryMetadata, isProbablyBinaryFile } from "./binary";
-import { buildDiffFile, type BuildDiffFileOptions, type DiffFileSourceContext } from "./diffFile";
+import {
+  buildDiffFile,
+  labelWhitespaceOnlyDiffFiles,
+  type BuildDiffFileOptions,
+  type DiffFileSourceContext,
+} from "./diffFile";
 import { createFileByteFetcher, createFileSourceFetcher, type FileSourceSpec } from "./fileSource";
 import { changesetFromPatch } from "./fromPatch";
 
@@ -26,7 +31,7 @@ import {
   loadVcsReview,
   operationFromInput,
 } from "../vcs";
-import type { VcsCatalog } from "../vcs/types";
+import type { VcsCatalog, VcsPatchResult } from "../vcs/types";
 import { buildFilesystemUntrackedDiffFile } from "../vcs/untracked";
 import { computeWatchSignature } from "../watch/signature";
 import type { NamedCustomThemeConfig } from "../../extension-api/types";
@@ -246,7 +251,8 @@ async function loadVcsChangeset(
   // unknown and Hunk synthesizes the added-file diffs, and `extraFiles`, where
   // the adapter described the file itself and the conversion boundary already
   // turned each entry into a diff file. Adapter-described files come first, so
-  // an adapter that uses both keeps its own ordering.
+  // an adapter that uses both keeps its own ordering. Ids are assigned before
+  // `fileOrder` places anything, so placement never renames a file.
   const untrackedFiles = (result.untrackedPaths ?? []).map((filePath, index) =>
     buildFilesystemUntrackedDiffFile(
       result.repoRoot,
@@ -260,14 +266,77 @@ async function loadVcsChangeset(
     id: `${file.id}:extra:${index}`,
     agent: findSidecarFileContext(sidecar, file.path, file.previousPath),
   }));
+  const extraCount = result.extraFiles?.length ?? 0;
+  const files = [
+    ...placeExtraFiles(parsedChangeset.files, adapterFiles.slice(0, extraCount), result.fileOrder),
+    ...adapterFiles.slice(extraCount),
+  ];
+
   return {
     changeset: {
       ...parsedChangeset,
-      files: [...parsedChangeset.files, ...adapterFiles],
+      // Decided here, once, so every surface reads the label as data instead of re-deriving it.
+      files: labelWhitespaceOnlyDiffFiles(files, result.whitespace),
     } satisfies Changeset,
     repoRoot: result.repoRoot,
     review: result.review,
+    whitespace: result.whitespace,
   };
+}
+
+/** Address one file the way a `fileOrder` entry names it. */
+function fileOrderKey(path: string, previousPath: string | undefined) {
+  return `${path}\u0000${previousPath ?? ""}`;
+}
+
+/**
+ * Place an adapter's extra files among its patch files by the adapter's `fileOrder`.
+ *
+ * The patch's files keep their relative order: each ranked extra lands just before the
+ * first patch file ranked after it, so a typechange pair, whose two sections share one
+ * rank, is never split. Ranked extras past every patch file follow in rank order, then the
+ * extras `fileOrder` does not name, in their given order. An entry that matches no file
+ * is ignored, and a repeated entry keeps its first rank. Without `fileOrder` the extras
+ * follow the patch, as they always have.
+ */
+function placeExtraFiles(
+  patchFiles: readonly DiffFile[],
+  extraFiles: readonly DiffFile[],
+  fileOrder: VcsPatchResult["fileOrder"],
+): DiffFile[] {
+  if (!fileOrder || extraFiles.length === 0) {
+    return [...patchFiles, ...extraFiles];
+  }
+
+  const ranks = new Map<string, number>();
+  fileOrder.forEach((entry, index) => {
+    const key = fileOrderKey(entry.path, entry.previousPath);
+    if (!ranks.has(key)) {
+      ranks.set(key, index);
+    }
+  });
+  const rankOf = (file: DiffFile) => ranks.get(fileOrderKey(file.path, file.previousPath));
+
+  const pending = extraFiles
+    .map((file) => ({ file, rank: rankOf(file) }))
+    .filter((entry): entry is { file: DiffFile; rank: number } => entry.rank !== undefined)
+    .sort((left, right) => left.rank - right.rank);
+  const unranked = extraFiles.filter((file) => rankOf(file) === undefined);
+
+  const placed: DiffFile[] = [];
+  let next = 0;
+  for (const patchFile of patchFiles) {
+    const rank = rankOf(patchFile);
+    // An unranked patch file has no position to compare against, so nothing lands before it.
+    for (let entry = pending[next]; rank !== undefined && entry && entry.rank < rank; ) {
+      placed.push(entry.file);
+      next += 1;
+      entry = pending[next];
+    }
+    placed.push(patchFile);
+  }
+
+  return [...placed, ...pending.slice(next).map((entry) => entry.file), ...unranked];
 }
 
 /** Build a changeset from patch text supplied by file or stdin. */
@@ -326,6 +395,7 @@ export async function loadAppBootstrap(
   let changeset: Changeset;
   let repoRoot: string | undefined;
   let review: AppBootstrap["review"];
+  let whitespace: AppBootstrap["whitespace"];
 
   switch (input.kind) {
     case "vcs":
@@ -339,6 +409,7 @@ export async function loadAppBootstrap(
         changeset = result.changeset;
         repoRoot = result.repoRoot;
         review = result.review;
+        whitespace = result.whitespace;
       }
       break;
     case "diff":
@@ -364,6 +435,7 @@ export async function loadAppBootstrap(
     changeset,
     review,
     ...(review ? { reviewSource: "provider" as const } : {}),
+    ...(whitespace ? { whitespace } : {}),
     initialMode: input.options.mode ?? "auto",
     initialTheme: input.options.theme,
     customThemes,

@@ -13,6 +13,7 @@
  */
 import type { ExtensionReviewDescriptor, NamedCustomThemeConfig } from "../extension-api/types";
 import type { Changeset } from "./changeset/model";
+import type { ReviewWhitespaceMode } from "./review/types";
 import type { CliInput, CursorLine, LayoutMode, SidebarVisibility } from "./run/commandInputs";
 import type { UserKeyBinding } from "./run/config";
 import type { WheelScrollLines } from "./run/wheelScrollLines";
@@ -62,6 +63,11 @@ export interface AppBootstrap<ExtensionState = unknown> {
   review?: ExtensionReviewDescriptor;
   /** Internal provenance used to preserve caller context or recompute provider context on reload. */
   reviewSource?: "caller" | "provider";
+  /**
+   * The ignore mode the VCS adapter acknowledged applying to this load; absent when it showed
+   * whitespace. Kept beside the changeset because a changeset transform may rebuild that.
+   */
+  whitespace?: Exclude<ReviewWhitespaceMode, "show">;
   viewPreferencesConfigPath?: string;
   /** The user's `[keybindings]` table, resolved against command defaults in App. */
   keybindings?: Record<string, UserKeyBinding>;

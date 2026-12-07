@@ -21,8 +21,10 @@ import type {
   ReviewDocument,
   ReviewFileChangeKind,
   ReviewFile,
+  ReviewFileSkipReason,
   ReviewHunkBlock,
   ReviewHunk,
+  ReviewWhitespaceMode,
 } from "./types";
 
 /** Convert one parsed hunk into an explicit JSON-safe semantic record. */
@@ -108,6 +110,7 @@ function contentIdentityInput(
       tooLarge: Boolean(file.isTooLarge),
       partial: Boolean(file.metadata.isPartial),
     },
+    ...(file.skipReason !== undefined ? { skipReason: file.skipReason } : {}),
     hunkSignature: hunkSignature(hunks),
     additionLines: file.metadata.additionLines,
     deletionLines: file.metadata.deletionLines,
@@ -129,6 +132,7 @@ export function recomputeReviewFileContentIdentity(file: ReviewFile) {
     patch: file.patch,
     stats: file.stats,
     flags: file.flags,
+    ...(file.skipReason !== undefined ? { skipReason: file.skipReason } : {}),
     hunkSignature: hunkSignature(file.hunks),
     additionLines: file.additionLines,
     deletionLines: file.deletionLines,
@@ -141,6 +145,11 @@ export interface ProjectReviewDocumentOptions {
    * same file content still address it by different keys.
    */
   sourceLabel?: string;
+  /**
+   * The whitespace mode the source acknowledged applying. Recorded on the document only
+   * when it ignores something, so a review that shows whitespace projects as it always did.
+   */
+  whitespace?: ReviewWhitespaceMode;
 }
 
 /** Project one diff file into the semantic file the review model addresses. */
@@ -177,6 +186,7 @@ function projectReviewFile(file: DiffFile, sourceLabel: string, duplicateIndex: 
     ...(file.agent?.summary !== undefined ? { agentSummary: file.agent.summary } : {}),
     stats: identityInput.stats,
     flags: identityInput.flags,
+    ...(file.skipReason !== undefined ? { skipReason: file.skipReason } : {}),
     patch: file.patch,
     splitLineCount: file.metadata.splitLineCount,
     unifiedLineCount: file.metadata.unifiedLineCount,
@@ -207,7 +217,7 @@ function projectReviewFile(file: DiffFile, sourceLabel: string, duplicateIndex: 
  */
 export function projectReviewDocument(
   files: readonly DiffFile[],
-  { sourceLabel = "" }: ProjectReviewDocumentOptions = {},
+  { sourceLabel = "", whitespace }: ProjectReviewDocumentOptions = {},
 ): ReviewDocument {
   const occurrences = new Map<string, number>();
   return {
@@ -218,6 +228,7 @@ export function projectReviewDocument(
       occurrences.set(file.path, occurrence + 1);
       return projectReviewFile(file, sourceLabel, occurrence);
     }),
+    ...(whitespace !== undefined && whitespace !== "show" ? { whitespace } : {}),
   };
 }
 
@@ -227,12 +238,16 @@ export type ReviewEmptyDiffReason =
   | "too-large"
   | "new-file"
   | "deleted-file"
-  | "no-hunks";
+  | "no-hunks"
+  | "whitespace-only"
+  | "skipped";
 
 export interface ReviewEmptyDiffSubject {
   changeKind: ReviewFileChangeKind;
   binary: boolean;
   tooLarge: boolean;
+  /** Why the source left the hunks out, when it did so for a reason other than size. */
+  skipReason?: ReviewFileSkipReason;
 }
 
 /**
@@ -244,11 +259,17 @@ export interface ReviewEmptyDiffSubject {
  * explain the same file differently (A8).
  *
  * Meaningful only for a file with nothing rendered — a file with hunks needs no excuse.
+ *
+ * A declared skip reason comes after size. `whitespace-only` is believed only for a file
+ * whose content changed (`change` or `rename-changed`); claimed for an added or deleted
+ * file it would misdescribe the change, so it falls back to the neutral `skipped`, as an
+ * unrecognized reason does.
  */
 export function reviewEmptyDiffReason({
   changeKind,
   binary,
   tooLarge,
+  skipReason,
 }: ReviewEmptyDiffSubject): ReviewEmptyDiffReason {
   if (changeKind === "rename-pure") {
     return "rename-only";
@@ -258,6 +279,10 @@ export function reviewEmptyDiffReason({
   }
   if (tooLarge) {
     return "too-large";
+  }
+  if (skipReason !== undefined) {
+    const contentChanged = changeKind === "change" || changeKind === "rename-changed";
+    return skipReason === "whitespace-only" && contentChanged ? "whitespace-only" : "skipped";
   }
   if (changeKind === "new") {
     return "new-file";

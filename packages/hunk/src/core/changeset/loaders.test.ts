@@ -17,6 +17,10 @@ import { getBundledVcsCatalog } from "../../app/vcsCatalog";
 import { createGitVcsAdapter } from "@hunk/git";
 import { toInternalVcsAdapter } from "../../extensions/runExtension";
 import { createVcsCatalog } from "../vcs";
+import { projectReviewDocument } from "../review/document";
+import { selectReviewOverview } from "../review/overview";
+import { resolveExtensionWorkspaceWriteTarget } from "../../ui/lib/extensionWorkspace";
+import type { ExtensionVcsFileOrderEntry } from "../../extension-api/types";
 import { loadAppBootstrap as loadCoreAppBootstrap, type LoadAppBootstrapOptions } from "./loaders";
 import type { CliInput } from "../run/commandInputs";
 import type { VcsAdapter } from "../vcs/types";
@@ -195,6 +199,89 @@ async function runFromProcessCwd<T>(cwd: string, task: () => Promise<T>) {
   }
 }
 
+/**
+ * Patch text an ignore-all-space working-tree diff produces for three files: two edits and a
+ * rename whose content changed only in whitespace, which Git keeps as a hunk-free header.
+ */
+const WHITESPACE_TEST_PATCH = [
+  "diff --git a/a.ts b/a.ts",
+  "index 1111111..2222222 100644",
+  "--- a/a.ts",
+  "+++ b/a.ts",
+  "@@ -1 +1 @@",
+  "-export const a = 1;",
+  "+export const a = 2;",
+  "diff --git a/old.ts b/r.ts",
+  "similarity index 90%",
+  "rename from old.ts",
+  "rename to r.ts",
+  "index 3333333..4444444 100644",
+  "diff --git a/c.ts b/c.ts",
+  "index 5555555..6666666 100644",
+  "--- a/c.ts",
+  "+++ b/c.ts",
+  "@@ -1 +1 @@",
+  "-export const c = 1;",
+  "+export const c = 2;",
+  "",
+].join("\n");
+
+/**
+ * Build a published adapter that acknowledges ignore-all-space unless told otherwise and
+ * reports two whitespace-only files and one too-large file outside its patch.
+ */
+function createTestWhitespaceAdapter(
+  dir: string,
+  {
+    fileOrder,
+    whitespace = "ignore-all-space",
+  }: {
+    fileOrder?: ExtensionVcsFileOrderEntry[];
+    whitespace?: "show" | "ignore-all-space";
+  } = {},
+): VcsAdapter {
+  return toInternalVcsAdapter({
+    id: "demo",
+    name: "Demo VCS",
+    detect: () => null,
+    operations: {
+      "working-tree-diff": {
+        load: async () => ({
+          repoRoot: dir,
+          sourceLabel: dir,
+          title: "demo working copy",
+          patchText: WHITESPACE_TEST_PATCH,
+          whitespace,
+          extraFiles: [
+            {
+              kind: "skipped",
+              path: "b.ts",
+              reason: "whitespace-only",
+              oldObjectId: "7777777",
+              newObjectId: "8888888",
+            },
+            { kind: "skipped", path: "z.ts", reason: "too-large" },
+            { kind: "skipped", path: "d.ts", reason: "whitespace-only" },
+          ],
+          ...(fileOrder ? { fileOrder } : {}),
+        }),
+      },
+    },
+  });
+}
+
+/** Load a working-tree review through one fake adapter, optionally with a sidecar. */
+function loadTestAdapterReview(dir: string, adapter: VcsAdapter, agentContext?: string) {
+  return loadAppBootstrap(
+    {
+      kind: "vcs",
+      staged: false,
+      options: { vcs: "demo", ...(agentContext ? { agentContext } : {}) },
+    },
+    { cwd: dir, vcsCatalog: createVcsCatalog([adapter], "demo", []) },
+  );
+}
+
 afterEach(() => {
   cleanupTempDirs();
   replaceExtensionFileLanguages([]);
@@ -242,6 +329,109 @@ describe("loadAppBootstrap", () => {
     expect(bootstrap.changeset.files[0]?.patch).toContain("+hello");
     // Watch planning has to resolve the same extension adapter the load used.
     expect(bootstrap.reloadContext.vcsCatalog?.adapters).toEqual([adapter]);
+  });
+
+  // Intent: the acknowledgement and the whitespace-only label reach the review model as data,
+  // a whitespace-only file never counts as too large, and its new side stays writable.
+  test("carries an adapter's whitespace acknowledgement and labels into the review", async () => {
+    const dir = createTempDir("hunk-adapter-whitespace-");
+    const bootstrap = await loadTestAdapterReview(dir, createTestWhitespaceAdapter(dir));
+    const files = bootstrap.changeset.files;
+
+    expect(bootstrap.whitespace).toBe("ignore-all-space");
+    expect(files.map((file) => [file.path, file.skipReason, file.isTooLarge])).toEqual([
+      ["a.ts", undefined, undefined],
+      ["r.ts", "whitespace-only", undefined],
+      ["c.ts", undefined, undefined],
+      ["b.ts", "whitespace-only", undefined],
+      ["z.ts", undefined, true],
+      ["d.ts", "whitespace-only", undefined],
+    ]);
+
+    const document = projectReviewDocument(files, { whitespace: bootstrap.whitespace });
+    expect(document.whitespace).toBe("ignore-all-space");
+    expect(document.files.map((file) => file.skipReason)).toEqual(
+      files.map((file) => file.skipReason),
+    );
+    expect(selectReviewOverview({ files: document.files }).changeKinds.tooLarge).toBe(1);
+
+    const spaced = files.find((file) => file.path === "b.ts")!;
+    expect(
+      resolveExtensionWorkspaceWriteTarget({
+        fileId: spaced.id,
+        files,
+        input: bootstrap.input,
+        root: dir,
+      }).writable,
+    ).toBe(true);
+  });
+
+  test("leaves hunk-free patch files unlabelled when the adapter applied no ignore mode", async () => {
+    const dir = createTempDir("hunk-adapter-whitespace-show-");
+    const bootstrap = await loadTestAdapterReview(
+      dir,
+      createTestWhitespaceAdapter(dir, { whitespace: "show" }),
+    );
+
+    expect(bootstrap.whitespace).toBeUndefined();
+    expect(
+      bootstrap.changeset.files.find((file) => file.path === "r.ts")?.skipReason,
+    ).toBeUndefined();
+  });
+
+  // Intent: `fileOrder` interleaves extras without reordering the patch or renaming any file;
+  // unmatched entries are ignored and a repeated entry keeps its first position.
+  test("places adapter extra files by the adapter's file order", async () => {
+    const dir = createTempDir("hunk-adapter-file-order-");
+    const fileOrder = [
+      { path: "missing.ts" },
+      { path: "a.ts" },
+      { path: "b.ts" },
+      { path: "r.ts", previousPath: "old.ts" },
+      { path: "c.ts" },
+      { path: "d.ts" },
+      { path: "b.ts" },
+    ];
+    const unordered = await loadTestAdapterReview(dir, createTestWhitespaceAdapter(dir));
+    const ordered = await loadTestAdapterReview(
+      dir,
+      createTestWhitespaceAdapter(dir, { fileOrder }),
+    );
+
+    expect(ordered.changeset.files.map((file) => file.path)).toEqual([
+      "a.ts",
+      "b.ts",
+      "r.ts",
+      "c.ts",
+      "d.ts",
+      "z.ts",
+    ]);
+    const idsByPath = (files: typeof ordered.changeset.files) =>
+      Object.fromEntries(files.map((file) => [file.path, file.id]));
+    expect(idsByPath(ordered.changeset.files)).toEqual(idsByPath(unordered.changeset.files));
+  });
+
+  test("lets a sidecar's file order win over the adapter's", async () => {
+    const dir = createTempDir("hunk-adapter-file-order-sidecar-");
+    const agent = join(dir, "agent.json");
+    writeFileSync(
+      agent,
+      JSON.stringify({ version: 1, files: [{ path: "z.ts" }, { path: "c.ts" }, { path: "d.ts" }] }),
+    );
+    const bootstrap = await loadTestAdapterReview(
+      dir,
+      createTestWhitespaceAdapter(dir, { fileOrder: [{ path: "b.ts" }, { path: "a.ts" }] }),
+      agent,
+    );
+
+    expect(bootstrap.changeset.files.map((file) => file.path)).toEqual([
+      "z.ts",
+      "c.ts",
+      "d.ts",
+      "b.ts",
+      "a.ts",
+      "r.ts",
+    ]);
   });
 
   test("carries provider review metadata into direct CLI review bootstraps", async () => {

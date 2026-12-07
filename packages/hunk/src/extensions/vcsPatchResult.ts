@@ -1,8 +1,9 @@
 import {
   buildDiffFile,
-  createSkippedLargeMetadata,
+  createSkippedDiffMetadata,
   type BuildDiffFileOptions,
 } from "../core/changeset/diffFile";
+import { normalizeDiffPath } from "../core/changeset/diffPaths";
 import { parseSingleFilePatch } from "../core/patch/singleFile";
 import {
   DEFAULT_SOURCE_TEXT_MAX_BYTES,
@@ -10,12 +11,15 @@ import {
   type FileSourceSide,
 } from "../core/changeset/fileSource";
 import type { DiffFile } from "../core/changeset/model";
+import type { ReviewWhitespaceMode } from "../core/review/types";
 import type { VcsPatchResult } from "../core/vcs/types";
 import type {
   ExtensionVcsExtraFile,
   ExtensionVcsFileBytesReader,
+  ExtensionVcsFileOrderEntry,
   ExtensionVcsFileSourceReader,
   ExtensionVcsPatchResult,
+  ExtensionVcsSkippedFile,
 } from "../extension-api/types";
 import { validateExtensionReviewDescriptor } from "../core/reviewDescriptor";
 
@@ -153,12 +157,94 @@ function toByteFetcherBuilder(read: ExtensionVcsFileBytesReader): ByteFetcherBui
   };
 }
 
+const WHITESPACE_MODES: readonly ReviewWhitespaceMode[] = [
+  "show",
+  "ignore-space-change",
+  "ignore-all-space",
+];
+
+/** True for a plain object an adapter returned, as opposed to an array or a primitive. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Validate an optional string field of a patch result, naming it in the failure. */
+function optionalString(value: unknown, field: string): string | undefined {
+  if (value !== undefined && typeof value !== "string") {
+    throw new Error(`VCS patch result ${field} must be a string when present.`);
+  }
+  return value;
+}
+
+/**
+ * Validate the acknowledged whitespace mode, dropping `show` because it is the default.
+ *
+ * An unknown mode fails the load rather than reading as `show`: the UI claims a mode only
+ * on acknowledgement, so a mode it cannot name must not pass for one.
+ */
+function validateWhitespaceMode(value: unknown): Exclude<ReviewWhitespaceMode, "show"> | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!WHITESPACE_MODES.includes(value as ReviewWhitespaceMode)) {
+    throw new Error(
+      'VCS patch result whitespace must be "show", "ignore-space-change", or "ignore-all-space".',
+    );
+  }
+  return value === "show" ? undefined : (value as Exclude<ReviewWhitespaceMode, "show">);
+}
+
+/**
+ * Validate the backend's file order and normalize its paths the way file paths are.
+ *
+ * Only the shape is checked here. Entries that match no file and repeated entries are
+ * legal: placement ignores the first and keeps the first position of the second.
+ */
+function validateFileOrder(value: unknown): ExtensionVcsFileOrderEntry[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("VCS patch result fileOrder must be an array.");
+  }
+
+  return value.map((entry) => {
+    if (!isRecord(entry) || typeof entry.path !== "string") {
+      throw new Error("VCS patch result fileOrder entries must have a string path.");
+    }
+    const previousPath = optionalString(entry.previousPath, "fileOrder previousPath");
+    return {
+      path: normalizeDiffPath(entry.path) ?? entry.path,
+      ...(previousPath !== undefined ? { previousPath: normalizeDiffPath(previousPath) } : {}),
+    };
+  });
+}
+
+/**
+ * Validate a skipped entry's reason and split it into Hunk's two size-independent facts.
+ *
+ * `too-large` keeps its own flag. Any other non-empty reason Hunk does not know is accepted
+ * as `unrecognized`, so an adapter written against a newer API still loads and its file
+ * renders neutrally instead of claiming a size it never measured.
+ */
+function skippedFileReason(entry: ExtensionVcsSkippedFile) {
+  const reason: unknown = entry.reason;
+  if (typeof reason !== "string" || reason.length === 0) {
+    throw new Error("VCS patch result skipped file reason must be a non-empty string.");
+  }
+  if (reason === "too-large") {
+    return { isTooLarge: true } as const;
+  }
+  return { skipReason: reason === "whitespace-only" ? "whitespace-only" : "unrecognized" } as const;
+}
+
 /**
  * Build the diff model for one file an adapter reported outside its patch text.
  *
  * A skipped entry gets placeholder metadata and no source fetcher — there is
  * nothing to render and nothing to expand — while a patch entry is parsed like
- * any other file and relabeled with the path the adapter declared.
+ * any other file and relabeled with the path the adapter declared. A skipped entry's blob
+ * ids land where a patch file's `index` line puts them, so later readers find both alike.
  */
 function toInternalExtraFile(
   entry: ExtensionVcsExtraFile,
@@ -168,8 +254,17 @@ function toInternalExtraFile(
   byteFetcherBuilder: ByteFetcherBuilder | undefined,
 ): DiffFile {
   if (entry.kind === "skipped") {
+    const reason = skippedFileReason(entry);
+    const oldObjectId = optionalString(entry.oldObjectId, "skipped file oldObjectId");
+    const newObjectId = optionalString(entry.newObjectId, "skipped file newObjectId");
+    const whitespaceOnly = entry.reason === "whitespace-only";
+
     return buildDiffFile(
-      createSkippedLargeMetadata(entry.path, entry.changeType ?? "change"),
+      {
+        ...createSkippedDiffMetadata(entry.path, entry.changeType ?? "change"),
+        ...(oldObjectId !== undefined ? { prevObjectId: oldObjectId } : {}),
+        ...(newObjectId !== undefined ? { newObjectId } : {}),
+      },
       "",
       index,
       sourcePrefix,
@@ -177,9 +272,10 @@ function toInternalExtraFile(
       {
         previousPath: entry.previousPath,
         isUntracked: entry.isUntracked,
-        isTooLarge: true,
-        stats: entry.stats,
-        statsTruncated: entry.statsTruncated,
+        ...reason,
+        // Under the applied mode a whitespace-only file changed no lines.
+        stats: whitespaceOnly ? { additions: 0, deletions: 0 } : entry.stats,
+        statsTruncated: whitespaceOnly ? undefined : entry.statsTruncated,
       },
     );
   }
@@ -207,6 +303,8 @@ export function toInternalVcsPatchResult(result: ExtensionVcsPatchResult): VcsPa
   const byteFetcherBuilder = result.readFileBytes
     ? toByteFetcherBuilder(result.readFileBytes)
     : undefined;
+  const whitespace = validateWhitespaceMode(result.whitespace);
+  const fileOrder = validateFileOrder(result.fileOrder);
 
   return {
     repoRoot: result.repoRoot,
@@ -221,5 +319,7 @@ export function toInternalVcsPatchResult(result: ExtensionVcsPatchResult): VcsPa
     extraFiles: result.extraFiles?.map((entry, index) =>
       toInternalExtraFile(entry, index, result.repoRoot, sourceFetcherBuilder, byteFetcherBuilder),
     ),
+    ...(whitespace !== undefined ? { whitespace } : {}),
+    ...(fileOrder !== undefined ? { fileOrder } : {}),
   };
 }

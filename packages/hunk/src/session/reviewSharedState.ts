@@ -37,6 +37,7 @@ import { reviewNoteWithinSizeLimit } from "../core/review/noteSize";
 import type {
   ReviewFileChangeKind,
   ReviewFileFlags,
+  ReviewFileSkipReason,
   ReviewFileStats,
   ReviewLineRange,
   ReviewNote,
@@ -97,6 +98,8 @@ export interface ReviewSharedFile {
   language?: string;
   stats: ReviewFileStats;
   flags: ReviewFileFlags;
+  /** Why the source left this file's hunks out, other than size. */
+  skipReason?: ReviewFileSkipReason;
   splitLineCount: number;
   unifiedLineCount: number;
   contentIdentity: string;
@@ -264,6 +267,7 @@ const CHANGE_KINDS: readonly ReviewFileChangeKind[] = [
   "new",
   "deleted",
 ];
+const SKIP_REASONS: readonly ReviewFileSkipReason[] = ["whitespace-only", "unrecognized"];
 
 /** Whether one optional value is absent or a string. */
 function optionalString(value: unknown) {
@@ -397,6 +401,7 @@ function isSharedFile(value: unknown): value is ReviewSharedFile {
         {
           previousPath: record.previousPath,
           language: record.language,
+          skipReason: record.skipReason,
           agentSummary: record.agentSummary,
           agentContext: record.agentContext,
         },
@@ -414,6 +419,8 @@ function isSharedFile(value: unknown): value is ReviewSharedFile {
     optionalString(record.language) &&
     optionalString(record.agentSummary) &&
     (record.agentContext === undefined || record.agentContext === true) &&
+    (record.skipReason === undefined ||
+      SKIP_REASONS.includes(record.skipReason as ReviewFileSkipReason)) &&
     CHANGE_KINDS.includes(record.changeKind as ReviewFileChangeKind) &&
     stats !== undefined &&
     hasExactKeys(stats, ["additions", "deletions", "truncated"]) &&

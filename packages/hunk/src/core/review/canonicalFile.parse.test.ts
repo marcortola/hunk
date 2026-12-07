@@ -32,6 +32,7 @@ describe("parseCanonicalReviewFile", () => {
       missing,
       { ...file, splitLineCount: "4" },
       { ...file, changeKind: "renamed" },
+      { ...file, skipReason: "too-large" },
       { ...file, hunks: [{ ...file!.hunks[0], surprise: 1 }] },
       null,
       [],
@@ -41,6 +42,26 @@ describe("parseCanonicalReviewFile", () => {
         reason: "malformed",
       });
     }
+  });
+
+  // Intent: a skip reason is part of what the file says, so it survives the round trip and
+  // its identity, and a reader holding the unskipped file sees a different identity.
+  test("accepts a skipped file and hashes its reason into the identity", () => {
+    const [skipped] = projectReviewDocument(
+      [
+        {
+          ...createTestDiffFile({ id: "alpha", path: "src/alpha.ts" }),
+          skipReason: "unrecognized",
+        },
+      ],
+      { sourceLabel: "/repo" },
+    ).files;
+
+    expect(parseCanonicalReviewFile(received(skipped), { fileKey: skipped!.key })).toEqual({
+      ok: true,
+      file: skipped!,
+    });
+    expect(skipped!.contentIdentity).not.toBe(file!.contentIdentity);
   });
 
   test("refuses a file served as another file's resource", () => {

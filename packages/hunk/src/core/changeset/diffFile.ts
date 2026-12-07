@@ -5,6 +5,7 @@ import { fileLanguageForPath } from "../documents/fileLanguageLookup";
 import { normalizeDiffMetadataPaths, normalizeDiffPath } from "./diffPaths";
 import type { FileByteFetcher, FileSourceFetcher } from "./fileSource";
 import type { DiffFile, DiffLineMoveKinds, SidecarContext } from "./model";
+import type { ReviewWhitespaceMode } from "../review/types";
 
 /** Count visible additions and deletions from parsed diff metadata. */
 export function countDiffStats(metadata: FileDiffMetadata) {
@@ -38,6 +39,7 @@ export interface BuildDiffFileOptions {
   sourceFetcherBuilder?: (file: DiffFileSourceContext) => FileSourceFetcher | undefined;
   byteFetcherBuilder?: (file: DiffFileSourceContext) => FileByteFetcher | undefined;
   isTooLarge?: boolean;
+  skipReason?: DiffFile["skipReason"];
   stats?: DiffFile["stats"];
   statsTruncated?: boolean;
   lineMoveKinds?: DiffLineMoveKinds;
@@ -58,6 +60,7 @@ export function buildDiffFile(
     sourceFetcherBuilder,
     byteFetcherBuilder,
     isTooLarge,
+    skipReason,
     stats,
     statsTruncated,
     lineMoveKinds,
@@ -95,14 +98,15 @@ export function buildDiffFile(
     isUntracked,
     isBinary: resolvedIsBinary,
     isTooLarge,
+    ...(skipReason !== undefined ? { skipReason } : {}),
     statsTruncated,
     sourceFetcher,
     byteFetcher,
   };
 }
 
-/** Build placeholder metadata for a file whose full diff would be too expensive. */
-export function createSkippedLargeMetadata(
+/** Build hunk-free placeholder metadata for a file whose diff the source left out. */
+export function createSkippedDiffMetadata(
   filePath: string,
   type: FileDiffMetadata["type"],
 ): FileDiffMetadata {
@@ -115,6 +119,49 @@ export function createSkippedLargeMetadata(
     isPartial: true,
     additionLines: [],
     deletionLines: [],
-    cacheKey: `${filePath}:large-diff-skipped`,
+    cacheKey: `${filePath}:diff-skipped`,
   };
+}
+
+/** True for a blob id that names content: present and not Git's all-zero absent-side id. */
+function namesContent(objectId: string | undefined) {
+  return objectId !== undefined && objectId !== "" && !/^0+$/.test(objectId);
+}
+
+/**
+ * Decide whether a hunk-free file is a whitespace-only change under the applied mode.
+ *
+ * An ignore mode makes Git drop every hunk of a file whose changes are all whitespace, yet
+ * keep the file when its header still changed, as a rename or mode change does. Such a
+ * file is whitespace-only only when the mode was acknowledged, it is text, it changed
+ * content (`change` or `rename-changed`), and both blob ids name different contents, so
+ * an empty new file, a deletion, a pure rename or a bare mode change never qualify.
+ */
+export function isWhitespaceOnlyDiffFile(
+  file: DiffFile,
+  whitespace: ReviewWhitespaceMode | undefined,
+) {
+  const { metadata } = file;
+  return (
+    whitespace !== undefined &&
+    whitespace !== "show" &&
+    metadata.hunks.length === 0 &&
+    !file.isBinary &&
+    !file.isTooLarge &&
+    file.skipReason === undefined &&
+    (metadata.type === "change" || metadata.type === "rename-changed") &&
+    namesContent(metadata.prevObjectId) &&
+    namesContent(metadata.newObjectId) &&
+    metadata.prevObjectId !== metadata.newObjectId
+  );
+}
+
+/** Label every whitespace-only hunk-free file, leaving the rest as they are. */
+export function labelWhitespaceOnlyDiffFiles(
+  files: readonly DiffFile[],
+  whitespace: ReviewWhitespaceMode | undefined,
+): DiffFile[] {
+  return files.map((file) =>
+    isWhitespaceOnlyDiffFile(file, whitespace) ? { ...file, skipReason: "whitespace-only" } : file,
+  );
 }

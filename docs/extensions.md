@@ -357,8 +357,10 @@ and retires the replaced instance at that explicit ownership boundary.
 
 ### `hunk.apiVersion`
 
-The API generation this Hunk speaks (currently `33`). Branch on it if you want
-one file to support several Hunk versions. Version 33 adds `readBytes` to file-view inputs and
+The API generation this Hunk speaks (currently `34`). Branch on it if you want
+one file to support several Hunk versions. Version 34 adds the VCS whitespace
+request and acknowledgement, the `whitespace-only` skip reason with optional
+blob ids, and `fileOrder` on VCS patch results; version 33 adds `readBytes` to file-view inputs and
 optional `readFileBytes` to VCS patch results; version 32 adds `ctx.selection.layout`, the resolved
 split or unified layout; version 31 adds optional read-only workspace status,
 sibling inspection and status review planning; version 30 adds the opaque current review generation
@@ -748,6 +750,8 @@ optional, and each optional field buys one thing. API version 24 adds `review`:
 | `readFileBytes`  | exact file bytes, binary files included, for byte-based file views |
 | `sourceCacheKey` | stable source-snapshot identity for highlight reuse across reloads |
 | `extraFiles`     | files reviewed outside the patch, including skipped placeholders   |
+| `whitespace`     | the whitespace mode the diff applied, so Hunk can say so           |
+| `fileOrder`      | your own file order, to place `extraFiles` among the patch files   |
 
 Use the same `ExtensionReviewDescriptor` accepted by delegated CLI reviews. Return a `commit`
 descriptor when the operation resolves one reviewed commit, or a `comparison` descriptor when both
@@ -959,6 +963,49 @@ read, so it never gets a source reader.
 VCS calls unknown and Hunk synthesizes the added-file diffs from the working
 copy, skipping binaries and files too large to render. Use `extraFiles` instead
 only when your VCS renders those files better than a plain read would.
+
+Extra files follow the patch's files unless the result also carries
+`fileOrder`, your backend's order for the whole review as
+`{ path, previousPath? }` entries. Hunk places each extra file before the first
+patch file ranked after it and never reorders the patch's own files. An entry
+that matches no file is ignored, a repeated entry keeps its first position, and
+an extra file the list leaves out still follows the patch's files. A review
+sidecar's order wins over both. `fileOrder` and `reason` values other than
+`"too-large"` require API version 34.
+
+#### Whitespace
+
+`input.options.whitespace` asks for `"show"` (the default),
+`"ignore-space-change"` or `"ignore-all-space"`, named after Git's long
+options. Hunk asks; your adapter decides. When your diff applied an ignore
+mode, set `whitespace` on the result to the mode it applied, and Hunk tells the
+reviewer whitespace is being ignored. Leave it off, or return `"show"`, when
+your backend cannot ignore whitespace: Hunk then claims nothing.
+
+A file whose only changes the mode ignores drops out of an ignoring diff.
+Report it as a skipped entry with reason `"whitespace-only"`, so it stays
+listed in place with an "Only whitespace changed." placeholder instead of
+vanishing:
+
+```ts
+extraFiles: [
+  {
+    kind: "skipped",
+    path: "src/settings.json",
+    reason: "whitespace-only",
+    oldObjectId: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    newObjectId: "8b137891791fe96927ad78e64b0aad7bded08bdc",
+  },
+];
+```
+
+Hunk counts no changed lines for such a file, whatever `stats` say.
+`oldObjectId` and `newObjectId` are optional full blob ids of the two sides;
+send them when your backend knows them. A file your diff keeps with no hunks —
+a rename or mode change whose content changed only in whitespace — needs no
+entry: Hunk labels it from the blob ids on its `index` line. Hunk renders a
+skip reason it does not know as a neutral placeholder, so a newer adapter still
+loads on an older Hunk.
 
 #### Moved lines
 

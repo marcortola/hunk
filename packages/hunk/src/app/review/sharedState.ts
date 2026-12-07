@@ -218,6 +218,7 @@ export function buildReviewSharedState(
         language: file.language,
         stats: { ...file.stats },
         flags: { ...file.flags },
+        skipReason: file.skipReason,
         splitLineCount: file.splitLineCount,
         unifiedLineCount: file.unifiedLineCount,
         contentIdentity: file.contentIdentity,

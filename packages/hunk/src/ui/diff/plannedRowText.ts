@@ -398,6 +398,8 @@ export const DIFF_MESSAGES: Record<ReviewEmptyDiffReason, string> = {
   "new-file": "No textual hunks. The file is marked as new.",
   "deleted-file": "No textual hunks. The file is marked as deleted.",
   "no-hunks": "No textual hunks to render for this file.",
+  "whitespace-only": "Only whitespace changed.",
+  skipped: "No textual hunks. The review source skipped this file.",
 };
 
 /** Explain why a file still appears in the review stream even when it has no textual hunks. */
@@ -407,6 +409,7 @@ export function diffMessage(file: DiffFile) {
       changeKind: file.metadata.type,
       binary: Boolean(file.isBinary),
       tooLarge: Boolean(file.isTooLarge),
+      skipReason: file.skipReason,
     })
   ];
 }

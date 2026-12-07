@@ -18,7 +18,11 @@ export function createReviewSessionRuntime(
   options: { surface?: ReviewProducerSurface } = {},
 ): ReviewSessionRuntime {
   const reviewProducer = new ReviewProducer(
-    { files: bootstrap.changeset.files, sourceLabel: bootstrap.changeset.sourceLabel },
+    {
+      files: bootstrap.changeset.files,
+      sourceLabel: bootstrap.changeset.sourceLabel,
+      whitespace: bootstrap.whitespace,
+    },
     { surface: options.surface ?? "terminal" },
   );
   const publication = reviewProducer.getPublication();

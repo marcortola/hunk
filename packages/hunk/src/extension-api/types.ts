@@ -21,7 +21,7 @@
  * Extensions can branch on `hunk.apiVersion` so a newer Hunk can keep loading
  * older extensions without guessing at their expectations.
  */
-export const HUNK_EXTENSION_API_VERSION = 33;
+export const HUNK_EXTENSION_API_VERSION = 34;
 export type HunkExtensionApiVersion = typeof HUNK_EXTENSION_API_VERSION;
 
 export type ExtensionNotifyType = "info" | "warning" | "error";
@@ -747,7 +747,20 @@ export interface ExtensionVcsReviewOptions {
    * A backend with no notion of moved lines can ignore this.
    */
   colorMoved?: boolean;
+  /**
+   * How whitespace changes should count, named after git's long options.
+   *
+   * `"show"` (the default when absent) reviews every change. `"ignore-space-change"` ignores
+   * changes in the amount of whitespace (`git diff -b`), and `"ignore-all-space"` ignores
+   * whitespace entirely (`git diff -w`). Apply it in the VCS arguments, then report the mode
+   * actually applied in `ExtensionVcsPatchResult.whitespace`; a backend that cannot filter
+   * whitespace ignores the request and reports nothing. Added in extension API version 34.
+   */
+  whitespace?: ExtensionVcsWhitespaceMode;
 }
+
+/** How whitespace changes count in a review, using git's long option names. */
+export type ExtensionVcsWhitespaceMode = "show" | "ignore-space-change" | "ignore-all-space";
 
 /** The two revisions named by `hunk diff <from> <to>`, kept backend-neutral. */
 export interface ExtensionVcsRangeEndpoints {
@@ -1178,15 +1191,23 @@ export interface ExtensionVcsExtraPatchFile {
   isUntracked?: boolean;
 }
 
-/** Why a file is listed without a rendered diff. */
-export type ExtensionVcsSkippedFileReason = "too-large";
+/**
+ * Why a file is listed without a rendered diff.
+ *
+ * `"too-large"` marks a file too expensive to diff. `"whitespace-only"` (API version 34)
+ * marks a file whose every change the acknowledged `whitespace` mode hid, so the filtered
+ * patch left it out. Hunk renders a reason it does not know as a neutral placeholder, so a
+ * newer adapter never breaks an older Hunk.
+ */
+export type ExtensionVcsSkippedFileReason = "too-large" | "whitespace-only";
 
 /**
  * One file Hunk should list but not render.
  *
  * Reviewing a multi-hundred-megabyte generated file costs more than it is
  * worth, so an adapter can report the file, its size, and why it was skipped
- * instead of producing a patch nothing will read.
+ * instead of producing a patch nothing will read. The same entry reports a file
+ * whose changes were all whitespace under the applied `whitespace` mode.
  */
 export interface ExtensionVcsSkippedFile {
   kind: "skipped";
@@ -1195,11 +1216,30 @@ export interface ExtensionVcsSkippedFile {
   reason: ExtensionVcsSkippedFileReason;
   /** Defaults to `"change"`. */
   changeType?: ExtensionVcsFileChangeType;
-  /** Line counts to show in the sidebar; derived as zero when omitted. */
+  /**
+   * Line counts to show in the sidebar; derived as zero when omitted. Hunk ignores them
+   * for a `"whitespace-only"` file, which counts no changed lines under the applied mode.
+   */
   stats?: ExtensionVcsFileStats;
   /** True when `stats` were counted from a partial read and undercount the file. */
   statsTruncated?: boolean;
   isUntracked?: boolean;
+  /**
+   * Full object id of the old side's content, when the backend knows it (a git blob id).
+   * Lets Hunk recognize the same file contents across whitespace modes. Added in extension
+   * API version 34.
+   */
+  oldObjectId?: string;
+  /** Full object id of the new side's content, when the backend knows it. API version 34. */
+  newObjectId?: string;
+}
+
+/** One file's place in the order the backend would list the reviewed files. */
+export interface ExtensionVcsFileOrderEntry {
+  /** Repo-root-relative path, as the file's patch section or extra entry declares it. */
+  path: string;
+  /** The rename source, for a renamed file. */
+  previousPath?: string;
 }
 
 /**
@@ -1258,9 +1298,26 @@ export interface ExtensionVcsPatchResult {
    *
    * Each entry is either its own one-file patch or a skipped placeholder.
    * `readFileSource` covers the patch entries too; skipped entries have no
-   * content to read.
+   * content to read. Without `fileOrder`, they follow the patch's files.
    */
   extraFiles?: ExtensionVcsExtraFile[];
+  /**
+   * The whitespace mode this result actually applied; absent means `"show"`.
+   *
+   * Report it only when the backend really filtered the diff, so Hunk claims to ignore
+   * whitespace only when it did. Added in extension API version 34.
+   */
+  whitespace?: ExtensionVcsWhitespaceMode;
+  /**
+   * The backend's own order for the reviewed files, used to place `extraFiles` among the
+   * patch's files.
+   *
+   * Hunk never reorders the patch's files: each extra file lands before the first patch
+   * file ranked after it. Entries match files by `path` and `previousPath`; an entry that
+   * matches no file is ignored, a repeated entry keeps its first position, and an extra
+   * file the list does not name follows the patch's files. Added in extension API version 34.
+   */
+  fileOrder?: ExtensionVcsFileOrderEntry[];
 }
 
 /* -------------------------------------------------------------------------- */

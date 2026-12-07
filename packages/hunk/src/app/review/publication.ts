@@ -26,7 +26,12 @@ import {
   reviewResourceId,
   type ReviewResourceDescriptor,
 } from "../../core/review/resources";
-import type { ReviewDocument, ReviewFile, ReviewSide } from "../../core/review/types";
+import type {
+  ReviewDocument,
+  ReviewFile,
+  ReviewSide,
+  ReviewWhitespaceMode,
+} from "../../core/review/types";
 import type { DiffFile } from "../../core/changeset/model";
 
 export interface ReviewPublication {
@@ -114,6 +119,8 @@ export interface BuildReviewPublicationInput {
   generation: string;
   /** Identity of the review's input as a whole; part of every file key. */
   sourceLabel?: string;
+  /** The whitespace mode the source acknowledged applying; absent means `show`. */
+  whitespace?: ReviewWhitespaceMode;
 }
 
 /** Project one changeset into the generation the producer serves. */
@@ -121,8 +128,12 @@ export function buildReviewPublication({
   files,
   generation,
   sourceLabel,
+  whitespace,
 }: BuildReviewPublicationInput): ReviewPublication {
-  const document = projectReviewDocument(files, sourceLabel ? { sourceLabel } : {});
+  const document = projectReviewDocument(files, {
+    ...(sourceLabel ? { sourceLabel } : {}),
+    whitespace,
+  });
   return {
     generation,
     document,

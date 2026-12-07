@@ -15,6 +15,22 @@ export type ReviewSide = "old" | "new";
 export type ReviewLineRange = readonly [number, number];
 export type ReviewFileChangeKind = "change" | "rename-pure" | "rename-changed" | "new" | "deleted";
 
+/**
+ * How a review source treated whitespace when it computed the diff.
+ *
+ * Uses Git's long option names. `show` is the default and never appears on a document.
+ */
+export type ReviewWhitespaceMode = "show" | "ignore-space-change" | "ignore-all-space";
+
+/**
+ * Why a review source left a file's hunks out on purpose, other than size.
+ *
+ * `whitespace-only` marks a file whose only changes the acknowledged whitespace mode ignores.
+ * `unrecognized` marks a reason the source named that this Hunk does not know, rendered
+ * neutrally. Size keeps its own `flags.tooLarge`, so this never says `too-large`.
+ */
+export type ReviewFileSkipReason = "whitespace-only" | "unrecognized";
+
 export interface ReviewLineAddress {
   side: ReviewSide;
   line: number;
@@ -144,6 +160,8 @@ export interface ReviewFile {
   agentSummary?: string;
   stats: ReviewFileStats;
   flags: ReviewFileFlags;
+  /** Why the source left this file's hunks out, when it did so for a reason other than size. */
+  skipReason?: ReviewFileSkipReason;
   /**
    * The file's unified diff text, as the producer that loaded it supplied it.
    *
@@ -184,4 +202,6 @@ export interface ReviewFile {
 
 export interface ReviewDocument {
   files: ReviewFile[];
+  /** The whitespace mode the source acknowledged applying; absent means `show`. */
+  whitespace?: Exclude<ReviewWhitespaceMode, "show">;
 }

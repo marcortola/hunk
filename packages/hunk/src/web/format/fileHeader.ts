@@ -52,6 +52,8 @@ const EMPTY_REASON_WORDS: Record<ReviewEmptyDiffReason, string | null> = {
   "new-file": "empty",
   "deleted-file": "empty",
   "no-hunks": "no textual changes",
+  "whitespace-only": "only whitespace changed",
+  skipped: "skipped",
 };
 
 /**

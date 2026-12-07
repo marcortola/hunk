@@ -58,6 +58,8 @@ export interface ReviewFileContentIdentityInput {
   patch: string;
   stats: { additions: number; deletions: number; truncated: boolean };
   flags: { untracked: boolean; binary: boolean; tooLarge: boolean; partial: boolean };
+  /** Why the source left the hunks out, other than size; absent for most files. */
+  skipReason?: string;
   /** Hunk geometry, so a re-parse at a different context width is a different identity. */
   hunkSignature: string;
   /**
@@ -77,7 +79,9 @@ export function reviewFileContentIdentity(input: ReviewFileContentIdentityInput)
     input.changeKind,
     input.language ?? "",
     `${input.stats.additions}/${input.stats.deletions}/${input.stats.truncated ? 1 : 0}`,
-    `${input.flags.untracked ? 1 : 0}${input.flags.binary ? 1 : 0}${input.flags.tooLarge ? 1 : 0}${input.flags.partial ? 1 : 0}`,
+    // The flag digits are always four characters, so a skip reason appended after a colon
+    // cannot collide with another file's flags, and files without one keep their identity.
+    `${input.flags.untracked ? 1 : 0}${input.flags.binary ? 1 : 0}${input.flags.tooLarge ? 1 : 0}${input.flags.partial ? 1 : 0}${input.skipReason !== undefined ? `:${input.skipReason}` : ""}`,
     input.hunkSignature,
     input.patch,
     ...input.additionLines,

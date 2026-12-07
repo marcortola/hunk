@@ -353,6 +353,88 @@ describe("published extra files", () => {
       "/repo:1:note.txt",
     ]);
   });
+
+  // Intent: a whitespace-only file is not a size skip, and under the applied mode it changed
+  // no lines, whatever counts the adapter measured without that mode.
+  test("label a whitespace-only skipped file without claiming a size, keeping its blob ids", () => {
+    const result = toInternalVcsPatchResult(
+      baseResult({
+        extraFiles: [
+          {
+            kind: "skipped",
+            path: "spaced.ts",
+            reason: "whitespace-only",
+            oldObjectId: "1111111",
+            newObjectId: "2222222",
+            stats: { additions: 4, deletions: 4 },
+            statsTruncated: true,
+          },
+        ],
+      }),
+    );
+
+    const [file] = result.extraFiles ?? [];
+    expect(file?.skipReason).toBe("whitespace-only");
+    expect(file?.isTooLarge).toBeFalsy();
+    expect(file?.stats).toEqual({ additions: 0, deletions: 0 });
+    expect(file?.statsTruncated).toBeUndefined();
+    expect(file?.metadata.prevObjectId).toBe("1111111");
+    expect(file?.metadata.newObjectId).toBe("2222222");
+  });
+
+  // Intent: an adapter written against a newer API still loads, and its file never reads as
+  // too large; only a reason that is not a non-empty string is refused.
+  test("accept an unknown skip reason as unrecognized and refuse a missing one", () => {
+    const result = toInternalVcsPatchResult(
+      baseResult({
+        extraFiles: [{ kind: "skipped", path: "later.ts", reason: "vendored" as "too-large" }],
+      }),
+    );
+
+    expect(result.extraFiles?.[0]?.skipReason).toBe("unrecognized");
+    expect(result.extraFiles?.[0]?.isTooLarge).toBeFalsy();
+    for (const reason of ["", 7, undefined]) {
+      expect(() =>
+        toInternalVcsPatchResult(
+          baseResult({
+            extraFiles: [{ kind: "skipped", path: "x.ts", reason: reason as "too-large" }],
+          }),
+        ),
+      ).toThrow("skipped file reason must be a non-empty string");
+    }
+  });
+});
+
+describe("published whitespace acknowledgement and file order", () => {
+  test("carry an applied ignore mode and drop an acknowledged show", () => {
+    expect(toInternalVcsPatchResult(baseResult()).whitespace).toBeUndefined();
+    expect(toInternalVcsPatchResult(baseResult({ whitespace: "show" })).whitespace).toBeUndefined();
+    expect(
+      toInternalVcsPatchResult(baseResult({ whitespace: "ignore-space-change" })).whitespace,
+    ).toBe("ignore-space-change");
+    expect(() =>
+      toInternalVcsPatchResult(baseResult({ whitespace: "ignore-eol" as "show" })),
+    ).toThrow("whitespace must be");
+  });
+
+  test("normalize file order paths and refuse a malformed order", () => {
+    const result = toInternalVcsPatchResult(
+      baseResult({ fileOrder: [{ path: "a.ts\n" }, { path: "b.ts", previousPath: "c.ts\r\n" }] }),
+    );
+
+    expect(result.fileOrder).toEqual([{ path: "a.ts" }, { path: "b.ts", previousPath: "c.ts" }]);
+    expect(toInternalVcsPatchResult(baseResult()).fileOrder).toBeUndefined();
+    for (const fileOrder of [
+      "a.ts",
+      [{ previousPath: "a.ts" }],
+      [null],
+      [{ path: "a.ts", previousPath: 1 }],
+    ]) {
+      expect(() => toInternalVcsPatchResult(baseResult({ fileOrder: fileOrder as never }))).toThrow(
+        "VCS patch result fileOrder",
+      );
+    }
+  });
 });
 
 describe("published user errors", () => {

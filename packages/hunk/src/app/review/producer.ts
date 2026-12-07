@@ -40,6 +40,7 @@ import {
 } from "../../core/review/resources";
 import type { ReviewDigestFn } from "../../core/review/validation";
 import type { ReviewStore } from "../../core/review/store";
+import type { ReviewWhitespaceMode } from "../../core/review/types";
 import type { DiffFile } from "../../core/changeset/model";
 import { nodeReviewDigest } from "../../core/reviewDigest";
 import {
@@ -86,6 +87,8 @@ export interface PublishReviewInput {
   files: readonly DiffFile[];
   /** Identity of the review's input as a whole; part of every file key. */
   sourceLabel?: string;
+  /** The whitespace mode the source acknowledged applying; absent means `show`. */
+  whitespace?: ReviewWhitespaceMode;
 }
 
 /** Fully validated next generation that can be reserved without changing current publication. */
@@ -179,6 +182,7 @@ export class ReviewProducer {
       files: input.files,
       generation: formatReviewGeneration(this.identity),
       ...(input.sourceLabel !== undefined ? { sourceLabel: input.sourceLabel } : {}),
+      whitespace: input.whitespace,
     });
     this.resourceStore = this.createResourceStore();
   }
@@ -209,6 +213,7 @@ export class ReviewProducer {
       files: input.files,
       generation,
       ...(input.sourceLabel !== undefined ? { sourceLabel: input.sourceLabel } : {}),
+      whitespace: input.whitespace,
     });
     const prepared: PreparedReviewPublication = {
       identity,
