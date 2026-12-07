@@ -1297,8 +1297,9 @@ export interface ExtensionVcsPatchResult {
    * Files to review beside `patchText`, in the order they should appear.
    *
    * Each entry is either its own one-file patch or a skipped placeholder.
-   * `readFileSource` covers the patch entries too; skipped entries have no
-   * content to read. Without `fileOrder`, they follow the patch's files.
+   * `readFileSource` and `readFileBytes` cover the patch entries and
+   * `"whitespace-only"` entries too; other skipped entries have no content
+   * Hunk should read. Without `fileOrder`, they follow the patch's files.
    */
   extraFiles?: ExtensionVcsExtraFile[];
   /**

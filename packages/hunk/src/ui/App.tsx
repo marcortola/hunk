@@ -274,7 +274,6 @@ export function App({
     noteGeometry: noteGeometryRef,
     presentationScope: presentationScope.scope,
     sourceLabel: bootstrap.changeset.sourceLabel,
-    whitespace: bootstrap.whitespace,
     stmlEnabled,
   });
   const initialNavigationApplied = useRef(false);

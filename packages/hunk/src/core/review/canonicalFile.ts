@@ -16,12 +16,13 @@
  */
 import { buildReviewContentManifestFile, type ReviewContentManifestFile } from "./contentManifest";
 import { recomputeReviewFileContentIdentity } from "./document";
-import type {
-  ReviewFileChangeKind,
-  ReviewFile,
-  ReviewFileSkipReason,
-  ReviewHunkBlock,
-  ReviewHunk,
+import {
+  REVIEW_FILE_SKIP_REASONS,
+  type ReviewFileChangeKind,
+  type ReviewFile,
+  type ReviewFileSkipReason,
+  type ReviewHunkBlock,
+  type ReviewHunk,
 } from "./types";
 import { asRecord, hasExactKeys } from "./validation";
 
@@ -123,7 +124,6 @@ const CHANGE_KINDS: readonly ReviewFileChangeKind[] = [
   "new",
   "deleted",
 ];
-const SKIP_REASONS: readonly ReviewFileSkipReason[] = ["whitespace-only", "unrecognized"];
 
 /** Whether one value is a non-negative safe integer. */
 function isCount(value: unknown): value is number {
@@ -273,7 +273,7 @@ function isReviewFileShape(value: unknown): value is ReviewFile {
     hasExactKeys(flags, ["untracked", "binary", "tooLarge", "partial"]) &&
     Object.values(flags).every((flag) => typeof flag === "boolean") &&
     (record.skipReason === undefined ||
-      SKIP_REASONS.includes(record.skipReason as ReviewFileSkipReason)) &&
+      REVIEW_FILE_SKIP_REASONS.includes(record.skipReason as ReviewFileSkipReason)) &&
     isString(record.patch) &&
     isCount(record.splitLineCount) &&
     isCount(record.unifiedLineCount) &&

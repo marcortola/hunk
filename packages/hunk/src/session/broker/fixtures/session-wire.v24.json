@@ -72,13 +72,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -115,6 +124,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -216,13 +239,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -259,6 +291,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -341,6 +387,145 @@
         },
         "reviewSharedStateRevision": 2
       }
+    },
+    "sharedState": {
+      "protocolVersion": 1,
+      "generation": "generation:wire-corpus:1",
+      "stateRevision": 2,
+      "sharedStateRevision": 3,
+      "files": [
+        {
+          "key": "file:aba8966e038ae25ca19f037a04c2fd34",
+          "path": "src/renamed.ts",
+          "previousPath": "src/original.ts",
+          "changeKind": "change",
+          "language": "typescript",
+          "stats": {
+            "additions": 1,
+            "deletions": 1,
+            "truncated": false
+          },
+          "flags": {
+            "untracked": false,
+            "binary": false,
+            "tooLarge": false,
+            "partial": false
+          },
+          "splitLineCount": 2,
+          "unifiedLineCount": 3,
+          "contentIdentity": "4945807e7315ac322bb158a6bd6325ce"
+        },
+        {
+          "key": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+          "path": "src/added.ts",
+          "changeKind": "new",
+          "language": "typescript",
+          "stats": {
+            "additions": 1,
+            "deletions": 0,
+            "truncated": false
+          },
+          "flags": {
+            "untracked": false,
+            "binary": false,
+            "tooLarge": false,
+            "partial": false
+          },
+          "splitLineCount": 1,
+          "unifiedLineCount": 1,
+          "contentIdentity": "5a8dd2d0eca924347849bae048eb8aa0",
+          "agentSummary": "Adds a flag.",
+          "agentContext": true
+        },
+        {
+          "key": "file:21bb85149b0a46c68af8dbb8554a8df6",
+          "path": "src/spaced.ts",
+          "changeKind": "change",
+          "language": "typescript",
+          "stats": {
+            "additions": 0,
+            "deletions": 0,
+            "truncated": false
+          },
+          "flags": {
+            "untracked": false,
+            "binary": false,
+            "tooLarge": false,
+            "partial": true
+          },
+          "skipReason": "whitespace-only",
+          "splitLineCount": 0,
+          "unifiedLineCount": 0,
+          "contentIdentity": "ac197558244cb6b641d0935c21fb6ba6"
+        }
+      ],
+      "notes": [
+        {
+          "note": {
+            "id": "comment-1",
+            "source": "agent",
+            "originalSource": "mcp",
+            "fileKey": "file:aba8966e038ae25ca19f037a04c2fd34",
+            "anchor": {
+              "newRange": [1, 1],
+              "preferred": {
+                "side": "new",
+                "line": 1
+              },
+              "intersectingHunkIndices": [0],
+              "ownerHunkIndex": 0
+            },
+            "summary": "Live comment",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "editable": false,
+            "tags": ["mcp"],
+            "confidence": "high"
+          },
+          "resolution": "active",
+          "origin": "live"
+        }
+      ],
+      "filter": "",
+      "showAgentNotes": false,
+      "viewedFiles": {},
+      "agentHighlights": {
+        "file:aba8966e038ae25ca19f037a04c2fd34": [
+          {
+            "side": "new",
+            "line": 1,
+            "start": 0,
+            "end": 6,
+            "tone": "match"
+          }
+        ]
+      },
+      "agentReveal": {
+        "token": 1,
+        "fileKey": "file:aba8966e038ae25ca19f037a04c2fd34",
+        "hunkIndex": 0,
+        "side": "new",
+        "line": 1
+      },
+      "presentation": {
+        "title": "wire corpus",
+        "sourceLabel": "/repo",
+        "theme": {
+          "kind": "builtin",
+          "id": "github-dark-default",
+          "appearance": "dark",
+          "auto": true
+        },
+        "view": {
+          "layout": "split",
+          "wrapLines": false,
+          "lineNumbers": true,
+          "hunkHeaders": true,
+          "sidebar": "auto"
+        },
+        "keymap": {
+          "hunk.review.nextHunk": ["]"]
+        }
+      }
     }
   },
   {
@@ -413,13 +598,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -456,6 +650,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -554,13 +762,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -597,6 +814,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -751,13 +982,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -794,6 +1034,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -892,13 +1146,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -935,6 +1198,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -1103,13 +1380,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -1146,6 +1432,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -1258,13 +1558,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -1301,6 +1610,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -1469,13 +1792,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -1512,6 +1844,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -1624,13 +1970,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -1667,6 +2022,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -1823,13 +2192,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -1866,6 +2244,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -1966,13 +2358,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -2009,6 +2410,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }
@@ -2163,13 +2578,22 @@
                 "newRange": [1, 1]
               }
             ]
+          },
+          {
+            "id": "file-whitespace-only",
+            "path": "src/spaced.ts",
+            "additions": 0,
+            "deletions": 0,
+            "hunkCount": 0,
+            "hunks": []
           }
         ],
         "reviewCatalog": {
           "generation": "generation:wire-corpus:1",
           "fileKeysByRuntimeId": {
             "file-renamed": "file:aba8966e038ae25ca19f037a04c2fd34",
-            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b"
+            "file-added": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+            "file-whitespace-only": "file:21bb85149b0a46c68af8dbb8554a8df6"
           },
           "resources": [
             {
@@ -2206,6 +2630,20 @@
               "generation": "generation:wire-corpus:1",
               "fileKey": "file:17e9b4cb20cde11fc8d26a7b8be3d44b",
               "id": "resource:patch:file:17e9b4cb20cde11fc8d26a7b8be3d44b",
+              "kind": "patch",
+              "contentType": "text/x-diff; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:canonical-file:file:21bb85149b0a46c68af8dbb8554a8df6",
+              "kind": "canonical-file",
+              "contentType": "application/vnd.hunk.review-file+json; charset=utf-8"
+            },
+            {
+              "generation": "generation:wire-corpus:1",
+              "fileKey": "file:21bb85149b0a46c68af8dbb8554a8df6",
+              "id": "resource:patch:file:21bb85149b0a46c68af8dbb8554a8df6",
               "kind": "patch",
               "contentType": "text/x-diff; charset=utf-8"
             }

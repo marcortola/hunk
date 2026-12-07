@@ -34,15 +34,16 @@
  */
 import { parseReviewGeneration } from "../core/review/generationOrder";
 import { reviewNoteWithinSizeLimit } from "../core/review/noteSize";
-import type {
-  ReviewFileChangeKind,
-  ReviewFileFlags,
-  ReviewFileSkipReason,
-  ReviewFileStats,
-  ReviewLineRange,
-  ReviewNote,
-  ReviewRangeAnchor,
-  ReviewSide,
+import {
+  REVIEW_FILE_SKIP_REASONS,
+  type ReviewFileChangeKind,
+  type ReviewFileFlags,
+  type ReviewFileSkipReason,
+  type ReviewFileStats,
+  type ReviewLineRange,
+  type ReviewNote,
+  type ReviewRangeAnchor,
+  type ReviewSide,
 } from "../core/review/types";
 import { asRecord, hasExactKeys, utf8ByteLength } from "../core/review/validation";
 import {
@@ -267,7 +268,6 @@ const CHANGE_KINDS: readonly ReviewFileChangeKind[] = [
   "new",
   "deleted",
 ];
-const SKIP_REASONS: readonly ReviewFileSkipReason[] = ["whitespace-only", "unrecognized"];
 
 /** Whether one optional value is absent or a string. */
 function optionalString(value: unknown) {
@@ -420,7 +420,7 @@ function isSharedFile(value: unknown): value is ReviewSharedFile {
     optionalString(record.agentSummary) &&
     (record.agentContext === undefined || record.agentContext === true) &&
     (record.skipReason === undefined ||
-      SKIP_REASONS.includes(record.skipReason as ReviewFileSkipReason)) &&
+      REVIEW_FILE_SKIP_REASONS.includes(record.skipReason as ReviewFileSkipReason)) &&
     CHANGE_KINDS.includes(record.changeKind as ReviewFileChangeKind) &&
     stats !== undefined &&
     hasExactKeys(stats, ["additions", "deletions", "truncated"]) &&

@@ -1,15 +1,21 @@
 /**
  * Builds the fullest deterministic session registration and snapshot payload for every review
- * launch mode, so a wire-shape change is visible as a fixture diff.
+ * launch mode, plus one review shared-state snapshot, so a wire-shape change is visible as a
+ * fixture diff. The shared state rides the same versioned connection: the daemon reads it from
+ * the window and parses it with exact-key validators, so a change to it is a wire change too.
  *
  * The corpus goes through the real `createSessionRegistration` / `updateSessionRegistration`
- * builders and then pins the volatile envelope facts (ids, pids, timestamps, digests) to fixed
+ * and `buildReviewSharedState` builders and then pins the volatile envelope facts (ids, pids, timestamps, digests) to fixed
  * values. Every optional field is populated, and each exported object type is covered by an
  * exhaustive key list that the compiler checks against the type, so adding a field to a
  * session type without adding it here fails `bun run typecheck` before it can slip past the
  * fixture.
  */
 import type { AppBootstrap } from "../../packages/hunk/src/core/bootstrap";
+import {
+  buildDiffFile,
+  createSkippedDiffMetadata,
+} from "../../packages/hunk/src/core/changeset/diffFile";
 import type { CliInput } from "../../packages/hunk/src/core/run/commandInputs";
 import type {
   ExtensionChangeRequestReviewDescriptor,
@@ -19,6 +25,11 @@ import type {
   ExtensionReviewDescriptor,
 } from "../../packages/hunk/src/extension-api/types";
 import { buildReviewPublication } from "../../packages/hunk/src/app/review/publication";
+import { ReviewSessionHost } from "../../packages/hunk/src/app/review/reviewSessionHost";
+import {
+  buildReviewPresentationDefaults,
+  buildReviewSharedState,
+} from "../../packages/hunk/src/app/review/sharedState";
 import {
   createInitialSessionSnapshot,
   createSessionRegistration,
@@ -34,6 +45,10 @@ import type {
   SessionReviewHunk,
   SessionReviewNoteSummary,
 } from "../../packages/hunk/src/session/types";
+import type {
+  ReviewSharedFile,
+  ReviewSharedState,
+} from "../../packages/hunk/src/session/reviewSharedState";
 import { createTestDiffFile } from "./diff-helpers";
 
 /** Compile-time exhaustive key tuple for one object type; the runtime value is the same tuple. */
@@ -157,6 +172,21 @@ const COMPARISON_COMMIT_KEYS = exhaustiveKeys<ExtensionComparisonCommitDescripto
   "revision",
   "displayRevision",
 ]);
+const SHARED_FILE_KEYS = exhaustiveKeys<ReviewSharedFile>()([
+  "key",
+  "path",
+  "previousPath",
+  "changeKind",
+  "language",
+  "stats",
+  "flags",
+  "skipReason",
+  "splitLineCount",
+  "unifiedLineCount",
+  "contentIdentity",
+  "agentSummary",
+  "agentContext",
+]);
 
 const FIXED_SESSION_ID = "00000000-0000-4000-8000-000000000000";
 const FIXED_TIMESTAMP = "2026-01-01T00:00:00.000Z";
@@ -168,6 +198,8 @@ export interface SessionWireCorpusEntry {
   name: string;
   registration: HunkSessionRegistration;
   snapshot: HunkSessionSnapshot;
+  /** The review shared state the window serves; one entry carries it, as it varies by no mode. */
+  sharedState?: ReviewSharedState;
 }
 
 /** Assert that one object carries every key from its exhaustive list. */
@@ -296,6 +328,13 @@ function createCorpusBootstrap(input: CliInput, review: ExtensionReviewDescripto
     before: "",
     after: "export const added = true;\n",
   });
+  const whitespaceOnly = {
+    ...buildDiffFile(createSkippedDiffMetadata("src/spaced.ts", "change"), "", 2, "/repo", null, {
+      skipReason: "whitespace-only",
+      stats: { additions: 0, deletions: 0 },
+    }),
+    id: "file-whitespace-only",
+  };
   return {
     input,
     reloadContext: { cwd: "/repo" },
@@ -303,7 +342,7 @@ function createCorpusBootstrap(input: CliInput, review: ExtensionReviewDescripto
       id: "changeset:wire-corpus",
       title: "wire corpus",
       sourceLabel: "/repo",
-      files: [renamed, added],
+      files: [renamed, added, whitespaceOnly],
     },
     initialMode: "split",
     initialShowAgentNotes: true,
@@ -318,6 +357,43 @@ function publish(bootstrap: AppBootstrap) {
     files: bootstrap.changeset.files,
     generation: FIXED_GENERATION,
     sourceLabel: bootstrap.changeset.sourceLabel,
+  });
+}
+
+/**
+ * Build the shared state a window serves for one bootstrap, with a note, an attention mark, and
+ * an agent reveal, and a sidecar summary on one file so every optional file field appears.
+ */
+function createCorpusSharedState(bootstrap: AppBootstrap): ReviewSharedState {
+  const files = bootstrap.changeset.files.map((file) =>
+    file.id === "file-added"
+      ? { ...file, agent: { path: file.path, summary: "Adds a flag.", annotations: [] } }
+      : file,
+  );
+  const host = new ReviewSessionHost({
+    files,
+    sourceLabel: bootstrap.changeset.sourceLabel,
+    now: () => Date.parse(FIXED_TIMESTAMP),
+  });
+  host.addLiveComment(
+    { filePath: "src/renamed.ts", hunkIndex: 0, summary: "Live comment" },
+    "comment-1",
+  );
+  host.addAgentLineHighlight({
+    filePath: "src/renamed.ts",
+    side: "new",
+    line: 1,
+    start: 0,
+    end: 6,
+  });
+  host.navigateToLocation({ filePath: "src/renamed.ts", side: "new", line: 1 });
+
+  const presentation = buildReviewPresentationDefaults(bootstrap);
+  return buildReviewSharedState(host, {
+    generation: FIXED_GENERATION,
+    // The keymap lists every built-in command; one entry keeps its shape without making each
+    // catalog change a wire change.
+    presentation: { ...presentation, keymap: { "hunk.review.nextHunk": ["]"] } },
   });
 }
 
@@ -442,6 +518,9 @@ function assertCorpusEntry(entry: SessionWireCorpusEntry) {
       COMPARISON_COMMIT_KEYS,
     );
   }
+  if (entry.sharedState) {
+    assertKeysAcross(`${entry.name} shared files`, entry.sharedState.files, SHARED_FILE_KEYS);
+  }
   assertKeys(`${entry.name} snapshot`, snapshot, SNAPSHOT_KEYS);
   assertKeys(`${entry.name} state`, snapshot.state, STATE_KEYS);
   assertKeysAcross(`${entry.name} live comments`, snapshot.state.liveComments, LIVE_COMMENT_KEYS);
@@ -474,6 +553,7 @@ export function buildTestSessionWireCorpus(): SessionWireCorpusEntry[] {
       name: `${mode.name}:live`,
       registration,
       snapshot: { updatedAt: FIXED_TIMESTAMP, state: createCorpusState(registration) },
+      ...(mode === LAUNCH_MODES[0] ? { sharedState: createCorpusSharedState(bootstrap) } : {}),
     });
   }
 

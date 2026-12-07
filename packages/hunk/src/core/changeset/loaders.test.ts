@@ -366,8 +366,9 @@ describe("loadAppBootstrap", () => {
     expect(bootstrap.reloadContext.vcsCatalog?.adapters).toEqual([adapter]);
   });
 
-  // Intent: the acknowledgement and the whitespace-only label reach the review model as data,
-  // a whitespace-only file never counts as too large, and its new side stays writable.
+  // Intent: the loader acknowledges the applied mode, the whitespace-only label reaches the
+  // review model as data, a whitespace-only file never counts as too large, and its new side
+  // stays writable.
   test("carries an adapter's whitespace acknowledgement and labels into the review", async () => {
     const dir = createTempDir("hunk-adapter-whitespace-");
     const bootstrap = await loadTestAdapterReview(dir, createTestWhitespaceAdapter(dir));
@@ -383,8 +384,7 @@ describe("loadAppBootstrap", () => {
       ["d.ts", "whitespace-only", undefined],
     ]);
 
-    const document = projectReviewDocument(files, { whitespace: bootstrap.whitespace });
-    expect(document.whitespace).toBe("ignore-all-space");
+    const document = projectReviewDocument(files);
     expect(document.files.map((file) => file.skipReason)).toEqual(
       files.map((file) => file.skipReason),
     );

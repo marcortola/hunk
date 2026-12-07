@@ -167,11 +167,11 @@ extraFiles: [
 ];
 ```
 
-`readFileSource` covers the patch entries too; a skipped entry has no content to read, so it never gets a source reader.
+`readFileSource` and `readFileBytes` cover the patch entries too, and `"whitespace-only"` entries, whose two sides still exist. Any other skipped entry has no content Hunk should read, so it never gets a reader.
 
 `untrackedPaths` remains the shorthand for the common case: list the paths your VCS calls unknown and Hunk synthesizes the added-file diffs from the working copy, skipping binaries and files too large to render. Use `extraFiles` instead only when your VCS renders those files better than a plain read would.
 
-Extra files follow the patch's files unless the result also carries `fileOrder`, your backend's order for the whole review as `{ path, previousPath? }` entries. Hunk places each extra file before the first patch file ranked after it and never reorders the patch's own files. An entry that matches no file is ignored, a repeated entry keeps its first position, and an extra file the list leaves out still follows the patch's files. A review sidecar's order wins over both. `fileOrder` and `reason` values other than `"too-large"` require API version 34.
+Extra files follow the patch's files unless the result also carries `fileOrder`, your backend's order for the whole review as `{ path, previousPath? }` entries. Hunk places each extra file before the first patch file ranked after it and never reorders the patch's own files. An entry that matches no file is ignored, a repeated entry keeps its first position, and an extra file the list leaves out still follows the patch's files. Files from `untrackedPaths` always come last, even when `fileOrder` names them. A review sidecar's order wins over both. `fileOrder` and `reason` values other than `"too-large"` require API version 34.
 
 ## Whitespace
 
@@ -191,7 +191,7 @@ extraFiles: [
 ];
 ```
 
-Hunk counts no changed lines for such a file, whatever `stats` say. `oldObjectId` and `newObjectId` are optional full blob ids of the two sides; send them when your backend knows them. A file your diff keeps with no hunks — a rename or mode change whose content changed only in whitespace — needs no entry: Hunk labels it from the blob ids on its `index` line, but only under an ignore mode you acknowledged, since without one a missing hunk proves nothing. A `"whitespace-only"` entry is your own claim about that file, like `"too-large"`, so Hunk shows it as whitespace-only whatever mode you acknowledged. Hunk renders a skip reason it does not know as a neutral placeholder, so a newer adapter still loads on an older Hunk.
+Hunk counts no changed lines for such a file, whatever `stats` say. `oldObjectId` and `newObjectId` are optional full blob ids of the two sides; send them when your backend knows them. A file your diff keeps with no hunks — a rename or mode change whose content changed only in whitespace — needs no entry: Hunk labels it from the blob ids on its `index` line, but only under an ignore mode you acknowledged, since without one a missing hunk proves nothing. A `"whitespace-only"` entry is your own claim about that file, like `"too-large"`, so Hunk shows it as whitespace-only whatever mode you acknowledged. The claim holds only for a file whose content changed (`changeType` `"change"` or `"rename-changed"`); an added or deleted file claimed as whitespace-only shows the neutral skipped placeholder instead. Hunk renders a skip reason it does not know as a neutral placeholder, so a newer adapter still loads on an older Hunk.
 
 ## Moved lines
 

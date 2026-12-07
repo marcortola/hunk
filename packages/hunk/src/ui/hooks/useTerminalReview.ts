@@ -41,7 +41,7 @@ import {
   selectVisibleThreadedStoredReviewNotes,
 } from "../../core/review/selectors";
 import { REVIEW_VIEWPORT_ANCHOR_REVEAL, reviewNoteAnchorLine } from "../../core/review/state";
-import type { ReviewNoteTarget, ReviewWhitespaceMode } from "../../core/review/types";
+import type { ReviewNoteTarget } from "../../core/review/types";
 import type { ReviewStore } from "../../core/review/store";
 import type { DiffFile } from "../../core/changeset/model";
 import type { LayoutMode } from "../../core/run/commandInputs";
@@ -302,7 +302,6 @@ export function useTerminalReview({
   noteGeometry,
   presentationScope = null,
   sourceLabel = "",
-  whitespace,
   stmlEnabled = false,
 }: {
   files: DiffFile[];
@@ -324,8 +323,6 @@ export function useTerminalReview({
    * against the other.
    */
   sourceLabel?: string;
-  /** The whitespace mode the source acknowledged applying; absent means `show`. */
-  whitespace?: ReviewWhitespaceMode;
   /** Allow STML bodies for live comments in this explicitly opted-in session. */
   stmlEnabled?: boolean;
   /** Host-owned extension projection applied after the user's canonical file filter. */
@@ -338,15 +335,14 @@ export function useTerminalReview({
   noteGeometry?: { current: AgentNoteGeometrySnapshot | null };
 }): TerminalReview {
   const document = useMemo(
-    () => projectReviewDocument(files, { sourceLabel, whitespace }),
-    [files, sourceLabel, whitespace],
+    () => projectReviewDocument(files, { sourceLabel }),
+    [files, sourceLabel],
   );
   const [host] = useState(
     () =>
       new ReviewSessionHost({
         files,
         sourceLabel,
-        whitespace,
         document,
         showAgentNotes: initialShowAgentNotes,
         stmlEnabled,
@@ -364,14 +360,14 @@ export function useTerminalReview({
   // store retire content-derived state; the work here is the cursor bookkeeping only this
   // renderer knows about.
   useLayoutEffect(() => {
-    for (const fileKey of host.replaceFiles(files, { sourceLabel, whitespace, document })) {
+    for (const fileKey of host.replaceFiles(files, { sourceLabel, document })) {
       for (const restorePointKey of lineCursorBeforeExpandRef.current.keys()) {
         if (restorePointKey.startsWith(`${fileKey}:`)) {
           lineCursorBeforeExpandRef.current.delete(restorePointKey);
         }
       }
     }
-  }, [document, files, host, sourceLabel, whitespace]);
+  }, [document, files, host, sourceLabel]);
 
   const agentLineHighlightsByFileId = useAgentLineHighlights(host);
   const sharedStateRevision = useSharedStateRevision(host);

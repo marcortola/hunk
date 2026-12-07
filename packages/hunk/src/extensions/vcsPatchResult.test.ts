@@ -292,7 +292,7 @@ describe("published extra files", () => {
     expect(file?.isUntracked).toBe(true);
     expect(file?.stats).toEqual({ additions: 1, deletions: 0 });
     expect(file?.metadata.type).toBe("new");
-    // Patch entries share the result's source and byte readers; skipped ones cannot.
+    // Patch entries share the result's source and byte readers; a size skip cannot.
     expect(file?.sourceFetcher).toBeDefined();
     expect(await file?.byteFetcher?.getBytes("new")).toEqual(new Uint8Array([104, 105]));
   });
@@ -312,6 +312,7 @@ describe("published extra files", () => {
           },
         ],
         readFileSource: async () => "unreachable",
+        readFileBytes: async () => new Uint8Array(),
       }),
     );
 
@@ -323,6 +324,7 @@ describe("published extra files", () => {
     expect(file?.statsTruncated).toBe(true);
     expect(file?.metadata.hunks).toHaveLength(0);
     expect(file?.sourceFetcher).toBeUndefined();
+    expect(file?.byteFetcher).toBeUndefined();
   });
 
   test("defaults a skipped file to a modification with no counted lines", () => {
@@ -355,10 +357,13 @@ describe("published extra files", () => {
   });
 
   // Intent: a whitespace-only file is not a size skip, and under the applied mode it changed
-  // no lines, whatever counts the adapter measured without that mode.
-  test("label a whitespace-only skipped file without claiming a size, keeping its blob ids", () => {
+  // no lines, whatever counts the adapter measured without that mode. Its two sides exist, so a
+  // file view can still read them.
+  test("label a whitespace-only skipped file without claiming a size, keeping its blob ids and readers", async () => {
     const result = toInternalVcsPatchResult(
       baseResult({
+        readFileSource: async (request) => `${request.side} text`,
+        readFileBytes: async () => new Uint8Array([104, 105]),
         extraFiles: [
           {
             kind: "skipped",
@@ -380,6 +385,8 @@ describe("published extra files", () => {
     expect(file?.statsTruncated).toBeUndefined();
     expect(file?.metadata.prevObjectId).toBe("1111111");
     expect(file?.metadata.newObjectId).toBe("2222222");
+    expect(await file?.sourceFetcher?.getFullText("new")).toBe("new text");
+    expect(await file?.byteFetcher?.getBytes("old")).toEqual(new Uint8Array([104, 105]));
   });
 
   // Intent: an adapter written against a newer API still loads, and its file never reads as
@@ -387,12 +394,17 @@ describe("published extra files", () => {
   test("accept an unknown skip reason as unrecognized and refuse a missing one", () => {
     const result = toInternalVcsPatchResult(
       baseResult({
+        readFileSource: async () => "unreachable",
+        readFileBytes: async () => new Uint8Array(),
         extraFiles: [{ kind: "skipped", path: "later.ts", reason: "vendored" as "too-large" }],
       }),
     );
 
     expect(result.extraFiles?.[0]?.skipReason).toBe("unrecognized");
     expect(result.extraFiles?.[0]?.isTooLarge).toBeFalsy();
+    // A reason this Hunk cannot name says nothing about whether the content is safe to read.
+    expect(result.extraFiles?.[0]?.sourceFetcher).toBeUndefined();
+    expect(result.extraFiles?.[0]?.byteFetcher).toBeUndefined();
     for (const reason of ["", 7, undefined]) {
       expect(() =>
         toInternalVcsPatchResult(

@@ -11,7 +11,7 @@ import {
   type FileSourceSide,
 } from "../core/changeset/fileSource";
 import type { DiffFile } from "../core/changeset/model";
-import type { ReviewWhitespaceMode } from "../core/review/types";
+import { REVIEW_WHITESPACE_MODES, type ReviewWhitespaceMode } from "../core/review/types";
 import { asRecord } from "../core/review/validation";
 import type { VcsPatchResult } from "../core/vcs/types";
 import type {
@@ -158,12 +158,6 @@ function toByteFetcherBuilder(read: ExtensionVcsFileBytesReader): ByteFetcherBui
   };
 }
 
-const WHITESPACE_MODES: readonly ReviewWhitespaceMode[] = [
-  "show",
-  "ignore-space-change",
-  "ignore-all-space",
-];
-
 /** Validate an optional string field of a patch result, naming it in the failure. */
 function optionalString(value: unknown, field: string): string | undefined {
   if (value !== undefined && typeof value !== "string") {
@@ -182,7 +176,7 @@ function validateWhitespaceMode(value: unknown): Exclude<ReviewWhitespaceMode, "
   if (value === undefined) {
     return undefined;
   }
-  if (!WHITESPACE_MODES.includes(value as ReviewWhitespaceMode)) {
+  if (!REVIEW_WHITESPACE_MODES.includes(value as ReviewWhitespaceMode)) {
     throw new Error(
       'VCS patch result whitespace must be "show", "ignore-space-change", or "ignore-all-space".',
     );
@@ -224,7 +218,7 @@ function validateFileOrder(value: unknown): ExtensionVcsFileOrderEntry[] | undef
  * as `unrecognized`, so an adapter written against a newer API still loads and its file
  * renders neutrally instead of claiming a size it never measured.
  */
-function skippedFileReason(entry: ExtensionVcsSkippedFile) {
+function validateSkippedFileReason(entry: ExtensionVcsSkippedFile) {
   const reason: unknown = entry.reason;
   if (typeof reason !== "string" || reason.length === 0) {
     throw new Error("VCS patch result skipped file reason must be a non-empty string.");
@@ -238,10 +232,13 @@ function skippedFileReason(entry: ExtensionVcsSkippedFile) {
 /**
  * Build the diff model for one file an adapter reported outside its patch text.
  *
- * A skipped entry gets placeholder metadata and no source fetcher — there is
- * nothing to render and nothing to expand — while a patch entry is parsed like
- * any other file and relabeled with the path the adapter declared. A skipped entry's blob
- * ids land where a patch file's `index` line puts them, so later readers find both alike.
+ * A skipped entry gets placeholder metadata, while a patch entry is parsed like any other
+ * file and relabeled with the path the adapter declared. A skipped entry's blob ids land
+ * where a patch file's `index` line puts them, so later readers find both alike.
+ *
+ * Only a `whitespace-only` entry gets the result's readers: its two sides exist and differ,
+ * so a file view can still open them. A size skip or an unrecognized reason names no content
+ * Hunk should read.
  */
 function toInternalExtraFile(
   entry: ExtensionVcsExtraFile,
@@ -251,7 +248,7 @@ function toInternalExtraFile(
   byteFetcherBuilder: ByteFetcherBuilder | undefined,
 ): DiffFile {
   if (entry.kind === "skipped") {
-    const reason = skippedFileReason(entry);
+    const reason = validateSkippedFileReason(entry);
     const oldObjectId = optionalString(entry.oldObjectId, "skipped file oldObjectId");
     const newObjectId = optionalString(entry.newObjectId, "skipped file newObjectId");
     const whitespaceOnly = entry.reason === "whitespace-only";
@@ -273,6 +270,7 @@ function toInternalExtraFile(
         // Under the applied mode a whitespace-only file changed no lines.
         stats: whitespaceOnly ? { additions: 0, deletions: 0 } : entry.stats,
         statsTruncated: whitespaceOnly ? undefined : entry.statsTruncated,
+        ...(whitespaceOnly ? { sourceFetcherBuilder, byteFetcherBuilder } : {}),
       },
     );
   }

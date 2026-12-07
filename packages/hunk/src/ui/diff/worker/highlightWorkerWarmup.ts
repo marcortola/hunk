@@ -14,11 +14,16 @@ import { preloadHighlightWorker } from "./highlightWorkerClient";
 /** Bounds worker CPU spent warming grammars that later files may never need. */
 export const HIGHLIGHT_WARMUP_MAX_LANGUAGES = 8;
 
-/** List distinct highlightable languages in review order, bounded for warm-up. */
+/**
+ * List distinct highlightable languages in review order, bounded for warm-up.
+ *
+ * A file with no hunks (whitespace-only, skipped by its source, a pure rename) renders no code,
+ * so its language would spend a warm-up slot on a grammar nothing paints.
+ */
 export function highlightWarmupLanguages(files: readonly DiffFile[]) {
   const languages: string[] = [];
   for (const file of files) {
-    if (file.isBinary || file.isTooLarge) continue;
+    if (file.isBinary || file.isTooLarge || file.metadata.hunks.length === 0) continue;
     const language = file.language ?? "text";
     if (language === "text" || language === "ansi" || languages.includes(language)) continue;
     languages.push(language);

@@ -159,7 +159,6 @@ export class ReviewReloadCoordinator {
       new ReviewProducer({
         files: bootstrap.changeset.files,
         sourceLabel: bootstrap.changeset.sourceLabel,
-        whitespace: bootstrap.whitespace,
       });
     this.sessionFileBounds = createSessionReloadBounds(bootstrap, {
       cwd: bootstrap.reloadContext.cwd,
@@ -556,7 +555,6 @@ export class ReviewReloadCoordinator {
       const preparedPublication = this.producer.preparePublication({
         files: nextBootstrap.changeset.files,
         sourceLabel: nextBootstrap.changeset.sourceLabel,
-        whitespace: nextBootstrap.whitespace,
       });
       nextSnapshot = createInitialSessionSnapshot(nextBootstrap, preparedPublication.publication);
       const publicationReservation = this.producer.reservePublication(preparedPublication);

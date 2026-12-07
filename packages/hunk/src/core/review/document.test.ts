@@ -108,18 +108,14 @@ describe("projectReviewDocument", () => {
   });
 });
 
-describe("projectReviewDocument whitespace", () => {
-  test("acknowledges only an applied ignore mode and carries each file's skip reason", () => {
+describe("projectReviewDocument skip reasons", () => {
+  test("carries each file's skip reason", () => {
     const files = [
       testFile("alpha"),
       { ...testFile("beta"), skipReason: "whitespace-only" as const },
     ];
 
-    expect(projectReviewDocument(files).whitespace).toBeUndefined();
-    expect(projectReviewDocument(files, { whitespace: "show" })).not.toHaveProperty("whitespace");
-
-    const document = projectReviewDocument(files, { whitespace: "ignore-space-change" });
-    expect(document.whitespace).toBe("ignore-space-change");
+    const document = projectReviewDocument(files);
     expect(document.files[0]).not.toHaveProperty("skipReason");
     expect(document.files[1]!.skipReason).toBe("whitespace-only");
   });

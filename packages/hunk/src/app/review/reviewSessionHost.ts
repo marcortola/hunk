@@ -71,12 +71,7 @@ import {
   type ReviewState,
 } from "../../core/review/state";
 import { createReviewStore, type ReviewStore } from "../../core/review/store";
-import type {
-  ReviewDocument,
-  ReviewNoteTarget,
-  ReviewNote,
-  ReviewWhitespaceMode,
-} from "../../core/review/types";
+import type { ReviewDocument, ReviewNoteTarget, ReviewNote } from "../../core/review/types";
 import { STML_REFERENCE_WIDTH, validateStmlMarkup } from "../../core/stml/layout";
 import { noDiffFileMatchesMessage } from "../../session/agent/errors";
 import type { ReviewAgentReveal } from "../../session/reviewSharedState";
@@ -193,8 +188,6 @@ export interface ReviewSessionHostOptions {
   files: DiffFile[];
   /** Identity of the review's input as a whole; part of every semantic file key. */
   sourceLabel?: string;
-  /** The whitespace mode the source acknowledged applying; absent means `show`. */
-  whitespace?: ReviewWhitespaceMode;
   /** A projection of `files` the caller already made, adopted instead of projecting again. */
   document?: ReviewDocument;
   /** Note-layer visibility the launch configuration resolved. */
@@ -277,11 +270,7 @@ export class ReviewSessionHost {
     this.files = options.files;
     this.sourceLabel = options.sourceLabel ?? "";
     this.document =
-      options.document ??
-      projectReviewDocument(options.files, {
-        sourceLabel: this.sourceLabel,
-        whitespace: options.whitespace,
-      });
+      options.document ?? projectReviewDocument(options.files, { sourceLabel: this.sourceLabel });
     this.fileIndex = indexReviewFiles(this.document, this.files);
     this.stmlEnabled = options.stmlEnabled ?? false;
     this.nominalNoteMarkupWidth = options.nominalNoteMarkupWidth ?? STML_REFERENCE_WIDTH;
@@ -338,22 +327,13 @@ export class ReviewSessionHost {
    */
   replaceFiles(
     files: DiffFile[],
-    options: {
-      sourceLabel?: string;
-      /** The replacement's acknowledged whitespace mode; unlike the label, absent means `show`. */
-      whitespace?: ReviewWhitespaceMode;
-      document?: ReviewDocument;
-    } = {},
+    options: { sourceLabel?: string; document?: ReviewDocument } = {},
   ): ReadonlySet<string> {
     if (options.sourceLabel !== undefined) {
       this.sourceLabel = options.sourceLabel;
     }
     const document =
-      options.document ??
-      projectReviewDocument(files, {
-        sourceLabel: this.sourceLabel,
-        whitespace: options.whitespace,
-      });
+      options.document ?? projectReviewDocument(files, { sourceLabel: this.sourceLabel });
     const previous = this.document;
     if (document === previous && files === this.files) {
       return new Set();

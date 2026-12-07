@@ -24,7 +24,6 @@ import type {
   ReviewFileSkipReason,
   ReviewHunkBlock,
   ReviewHunk,
-  ReviewWhitespaceMode,
 } from "./types";
 
 /** Convert one parsed hunk into an explicit JSON-safe semantic record. */
@@ -145,11 +144,6 @@ export interface ProjectReviewDocumentOptions {
    * same file content still address it by different keys.
    */
   sourceLabel?: string;
-  /**
-   * The whitespace mode the source acknowledged applying. Recorded on the document only
-   * when it ignores something, so a review that shows whitespace projects as it always did.
-   */
-  whitespace?: ReviewWhitespaceMode;
 }
 
 /** Project one diff file into the semantic file the review model addresses. */
@@ -217,7 +211,7 @@ function projectReviewFile(file: DiffFile, sourceLabel: string, duplicateIndex: 
  */
 export function projectReviewDocument(
   files: readonly DiffFile[],
-  { sourceLabel = "", whitespace }: ProjectReviewDocumentOptions = {},
+  { sourceLabel = "" }: ProjectReviewDocumentOptions = {},
 ): ReviewDocument {
   const occurrences = new Map<string, number>();
   return {
@@ -228,7 +222,6 @@ export function projectReviewDocument(
       occurrences.set(file.path, occurrence + 1);
       return projectReviewFile(file, sourceLabel, occurrence);
     }),
-    ...(whitespace !== undefined && whitespace !== "show" ? { whitespace } : {}),
   };
 }
 

@@ -77,10 +77,8 @@ describe("webFileStateChip", () => {
       emptyReason: "whitespace-only",
     });
 
-    expect(skipped).not.toBeNull();
-    expect(skipped).not.toContain("too large");
-    expect(whitespace).toContain("whitespace");
-    expect(whitespace).not.toContain("too large");
+    expect(skipped).toBe("skipped by source");
+    expect(whitespace).toBe("whitespace only");
   });
 
   test("adds a binary file's sizes when given", () => {
