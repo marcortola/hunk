@@ -9,6 +9,7 @@
 import { createTestDiffFile, lines } from "../helpers/diff-helpers";
 import { labelWhitespaceOnlyDiffFiles } from "../../packages/hunk/src/core/changeset/diffFile";
 import type { DiffFile } from "../../packages/hunk/src/core/changeset/model";
+import { toInternalVcsPatchResult } from "../../packages/hunk/src/extensions/vcsPatchResult";
 import type { ReviewGeometryFixture } from "./types";
 
 /** Twelve numbered lines, the base every geometry fixture edits. */
@@ -356,6 +357,31 @@ export const REVIEW_GEOMETRY_FIXTURES: readonly ReviewGeometryFixture[] = [
         skipReason: "whitespace-only",
       })),
     expected: hunkFreeExpectation("left-out.ts", "whitespace-only"),
+  },
+  {
+    id: "adapter-skipped-whitespace-only-file-with-blob-ids",
+    findings: ["A8"],
+    description:
+      "A left-out whitespace-only file whose blob ids ride on Git's header-only patch: the header is no hunk, so every surface still draws no rows and says only whitespace changed.",
+    build: () =>
+      toInternalVcsPatchResult({
+        repoRoot: "/repo",
+        sourceLabel: "/repo",
+        title: "adapter review",
+        patchText: "",
+        extraFiles: [
+          {
+            kind: "skipped",
+            path: "re-edited.ts",
+            previousPath: "original.ts",
+            changeType: "rename-changed",
+            reason: "whitespace-only",
+            oldObjectId: OLD_OBJECT_ID,
+            newObjectId: NEW_OBJECT_ID,
+          },
+        ],
+      }).extraFiles ?? [],
+    expected: hunkFreeExpectation("re-edited.ts", "whitespace-only"),
   },
   {
     id: "adapter-skipped-for-an-unrecognized-reason",

@@ -12,6 +12,7 @@ import {
 } from "../core/changeset/fileSource";
 import type { DiffFile } from "../core/changeset/model";
 import { REVIEW_WHITESPACE_MODES, type ReviewWhitespaceMode } from "../core/review/types";
+import { escapeUntrackedPatchPath } from "../lib/patchPath";
 import { asRecord } from "../core/review/validation";
 import type { VcsPatchResult } from "../core/vcs/types";
 import type {
@@ -230,11 +231,46 @@ function validateSkippedFileReason(entry: ExtensionVcsSkippedFile) {
 }
 
 /**
+ * Synthesize the header-only Git patch that carries a skipped file's blob ids.
+ *
+ * A skipped file has no hunks, so nothing else in its content identity moves when the file
+ * is edited again. Git keeps a hunk-free file's blob ids on its `index` line, and patch text
+ * is an identity input, so the ids reach the identity the same way here. Without ids (an
+ * empty id counts as none) the patch stays empty, so a file that declares none keeps its
+ * identity. Ids are escaped like paths because they are accepted as given, and an id must
+ * never open a line of its own.
+ */
+function skippedFilePatchText(
+  entry: ExtensionVcsSkippedFile,
+  oldObjectId: string | undefined,
+  newObjectId: string | undefined,
+) {
+  const knownId = oldObjectId || newObjectId;
+  if (!knownId) {
+    return "";
+  }
+
+  const oldPath = escapeUntrackedPatchPath(entry.previousPath ?? entry.path);
+  const newPath = escapeUntrackedPatchPath(entry.path);
+  const header = [`diff --git a/${oldPath} b/${newPath}`];
+  if (oldPath !== newPath) {
+    header.push(`rename from ${oldPath}`, `rename to ${newPath}`);
+  }
+
+  // Git writes an absent side as an all-zero id as long as the present one.
+  const absentId = "0".repeat(knownId.length);
+  const sideIds = [oldObjectId || absentId, newObjectId || absentId];
+  header.push(`index ${sideIds.map(escapeUntrackedPatchPath).join("..")}`);
+  return `${header.join("\n")}\n`;
+}
+
+/**
  * Build the diff model for one file an adapter reported outside its patch text.
  *
  * A skipped entry gets placeholder metadata, while a patch entry is parsed like any other
  * file and relabeled with the path the adapter declared. A skipped entry's blob ids land
- * where a patch file's `index` line puts them, so later readers find both alike.
+ * where a patch file's `index` line puts them, so later readers find both alike, and in the
+ * header-only patch Git would write for it, so editing the file again changes its identity.
  *
  * Only a `whitespace-only` entry gets the result's readers: its two sides exist and differ,
  * so a file view can still open them. A size skip or an unrecognized reason names no content
@@ -259,7 +295,7 @@ function toInternalExtraFile(
         ...(oldObjectId !== undefined ? { prevObjectId: oldObjectId } : {}),
         ...(newObjectId !== undefined ? { newObjectId } : {}),
       },
-      "",
+      skippedFilePatchText(entry, oldObjectId, newObjectId),
       index,
       sourcePrefix,
       null,

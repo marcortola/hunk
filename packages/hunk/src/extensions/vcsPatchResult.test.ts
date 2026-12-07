@@ -3,10 +3,14 @@ import { toInternalVcsPatchResult } from "./vcsPatchResult";
 import { HunkExtensionUserError } from "../extension-api/types";
 import { HunkUserError, toUserFacingError } from "../core/run/errors";
 import { SourceTextTooLargeError } from "../core/changeset/fileSource";
+import { extractHunk } from "../core/patch/hunk";
+import { parseCanonicalReviewFile } from "../core/review/canonicalFile";
+import { projectReviewDocument } from "../core/review/document";
 import { toInternalVcsAdapter } from "./runExtension";
 import type {
   ExtensionVcsFileSourceRequest,
   ExtensionVcsPatchResult,
+  ExtensionVcsSkippedFile,
 } from "../extension-api/types";
 
 const ADDED_FILE_PATCH = [
@@ -27,6 +31,19 @@ function baseResult(overrides: Partial<ExtensionVcsPatchResult> = {}): Extension
     patchText: "",
     ...overrides,
   };
+}
+
+/** Convert one skipped entry and project it into the semantic file the review addresses. */
+function projectTestSkippedFile(entry: Omit<ExtensionVcsSkippedFile, "kind">) {
+  const result = toInternalVcsPatchResult(
+    baseResult({ extraFiles: [{ kind: "skipped", ...entry }] }),
+  );
+  return projectReviewDocument(result.extraFiles ?? [], { sourceLabel: "/repo" }).files[0]!;
+}
+
+/** Whether a reader that receives the file over a transport accepts it as published. */
+function acceptedAfterTransport(file: ReturnType<typeof projectTestSkippedFile>) {
+  return parseCanonicalReviewFile(JSON.parse(JSON.stringify(file)), { fileKey: file.key }).ok;
 }
 
 describe("published source readers", () => {
@@ -414,6 +431,67 @@ describe("published extra files", () => {
         ),
       ).toThrow("skipped file reason must be a non-empty string");
     }
+  });
+
+  // Intent: a skipped file has no hunks to hash, so its blob ids are what tell a re-edit apart.
+  // They travel in the header Git writes for a hunk-free file, so a reader that recomputes the
+  // identity from the published file agrees with the producer.
+  test("give a skipped file with blob ids Git's header-only patch, so a re-edit changes its identity", () => {
+    const before = projectTestSkippedFile({
+      path: "spaced.ts",
+      reason: "whitespace-only",
+      oldObjectId: "1111111",
+      newObjectId: "2222222",
+    });
+    const reEdited = projectTestSkippedFile({
+      path: "spaced.ts",
+      reason: "whitespace-only",
+      oldObjectId: "1111111",
+      newObjectId: "3333333",
+    });
+    const withoutIds = projectTestSkippedFile({ path: "spaced.ts", reason: "whitespace-only" });
+
+    expect(before.patch).toBe("diff --git a/spaced.ts b/spaced.ts\nindex 1111111..2222222\n");
+    expect(before.hunks).toEqual([]);
+    expect(reEdited.key).toBe(before.key);
+    expect(reEdited.contentIdentity).not.toBe(before.contentIdentity);
+    expect(withoutIds.contentIdentity).not.toBe(before.contentIdentity);
+    expect(acceptedAfterTransport(before)).toBe(true);
+    expect(extractHunk(before.patch, 0)).toBeUndefined();
+  });
+
+  // Intent: identities persist across builds (saved viewed marks, a running daemon), so a
+  // skipped file that declares no ids keeps the patch and the digest earlier builds gave it.
+  test("keep an empty patch and the earlier identity for a skipped file without blob ids", () => {
+    const file = projectTestSkippedFile({ path: "spaced.ts", reason: "whitespace-only" });
+
+    expect(file.patch).toBe("");
+    expect(file.contentIdentity).toBe("80d7b210d5994f88cb03f2607e21a38c");
+  });
+
+  test("write a renamed skipped file's rename header, an all-zero absent side, and escaped paths and ids", () => {
+    const newObjectId = "4444444\n@@ -1 +1 @@";
+    const file = projectTestSkippedFile({
+      path: "dir/tab\there.ts",
+      previousPath: "old\\name.ts",
+      reason: "whitespace-only",
+      changeType: "rename-changed",
+      newObjectId,
+    });
+
+    expect(file.path).toBe("dir/tab\there.ts");
+    expect(file.patch).toBe(
+      [
+        "diff --git a/old\\\\name.ts b/dir/tab\\there.ts",
+        "rename from old\\\\name.ts",
+        "rename to dir/tab\\there.ts",
+        `index ${"0".repeat(newObjectId.length)}..4444444\\n@@ -1 +1 @@`,
+        "",
+      ].join("\n"),
+    );
+    // The id was escaped, so it opened no hunk a copy or a search could pick up.
+    expect(extractHunk(file.patch, 0)).toBeUndefined();
+    expect(acceptedAfterTransport(file)).toBe(true);
   });
 });
 

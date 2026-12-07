@@ -1226,8 +1226,9 @@ export interface ExtensionVcsSkippedFile {
   isUntracked?: boolean;
   /**
    * Full object id of the old side's content, when the backend knows it (a git blob id).
-   * Lets Hunk recognize the same file contents across whitespace modes. Added in extension
-   * API version 34.
+   * Lets Hunk recognize the same file contents across whitespace modes, and tell a re-edit
+   * apart: Hunk writes the ids into the file's header-only patch, so a changed id clears the
+   * file's viewed mark. Added in extension API version 34.
    */
   oldObjectId?: string;
   /** Full object id of the new side's content, when the backend knows it. API version 34. */

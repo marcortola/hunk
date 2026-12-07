@@ -1003,7 +1003,9 @@ extraFiles: [
 
 Hunk counts no changed lines for such a file, whatever `stats` say.
 `oldObjectId` and `newObjectId` are optional full blob ids of the two sides;
-send them when your backend knows them. A file your diff keeps with no hunks —
+send them when your backend knows them. Hunk writes them into the file's patch
+as the header-only `index` line Git would write, so editing the file again
+clears its viewed mark. A file your diff keeps with no hunks —
 a rename or mode change whose content changed only in whitespace — needs no
 entry: Hunk labels it from the blob ids on its `index` line, but only under an
 ignore mode you acknowledged, since without one a missing hunk proves nothing.
