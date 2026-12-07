@@ -120,15 +120,18 @@ describe("notes/add-user", () => {
     const store = createTestStore(state);
     const path = state.document.files[0]!.path;
     const refusals = [
-      { type: "notes/add-user", fileKey: "alpha", hunkIndex: 0, body: "new" },
-      { type: "notes/add-user", fileKey: "alpha", hunkIndex: 0, parentId: "live:1", body: "re" },
+      [
+        { type: "notes/add-user", fileKey: "alpha", hunkIndex: 0, body: "new" },
+        `${path} has no diff hunks, so it cannot take a new note.`,
+      ],
+      [
+        { type: "notes/add-user", fileKey: "alpha", hunkIndex: 0, parentId: "live:1", body: "re" },
+        `${path} has no diff hunks, so its notes take no replies; you can still delete them.`,
+      ],
     ] as const;
-    for (const intent of refusals) {
+    for (const [intent, message] of refusals) {
       expect(() => applyReviewIntent(store, intent, FACTS)).toThrow(
-        new ReviewIntentPlanningError(
-          "hunk-not-found",
-          `${path} has no diff hunks, so it cannot take a new note.`,
-        ),
+        new ReviewIntentPlanningError("hunk-not-found", message),
       );
     }
 

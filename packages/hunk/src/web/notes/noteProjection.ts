@@ -7,7 +7,7 @@
  * `reviewNoteAnchorLine` with `reviewNoteOwnerHunkIndex` as the fallback when that line is not
  * on screen — a note anchored to collapsed context hangs from its owner hunk's canonical line
  * (`reviewCanonicalHunkLine`) until the gap opens, so it is never dropped (audit B8). A file with
- * no hunks (`reviewFileTakesNewNotes`) has no line to hang from: its cards stack beneath its header
+ * no hunks (`reviewFileHasHunks`) has no line to hang from: its cards stack beneath its header
  * in one file-level group and offer removal only, since a composer drafts at a hunk. Titles,
  * ages, and line labels are `core/review/noteLabels.ts`.
  *
@@ -21,7 +21,7 @@ import { reviewNoteAge, reviewNoteThreadTitle } from "../../core/review/noteLabe
 import { reviewNoteListOrigin } from "../../core/review/noteList";
 import { selectVisibleThreadedStoredReviewNotes } from "../../core/review/selectors";
 import {
-  reviewFileTakesNewNotes,
+  reviewFileHasHunks,
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
   reviewNoteVisibleByPolicy,
@@ -219,7 +219,7 @@ export function planReviewFileNotes({
 }: PlanReviewFileNotesInput): WebNoteGroup[] {
   // A hunkless file has no line to hang a card beside, so every card stacks beneath its header
   // in one file-level group, in review order, and offers no composer action.
-  const fileLevel = !reviewFileTakesNewNotes(file);
+  const fileLevel = !reviewFileHasHunks(file);
   const groups = new Map<string, WebNoteGroup>();
   const place = (root: ReviewNote) => {
     const { side, line } = fileLevel

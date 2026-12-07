@@ -28,7 +28,7 @@ import type { AgentAnnotation } from "../../../extension-api/types";
 import { reviewNoteSource } from "../../../core/review/annotations";
 import { resolveReviewRevealNoteId } from "../../../core/review/selectors";
 import {
-  reviewFileTakesNewNotes,
+  reviewFileHasHunks,
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
   reviewNotePlacement,
@@ -52,8 +52,10 @@ import {
   computeHunkRevealScrollTop,
   computeLineAlignmentScrollTop,
   computeLineRevealScrollTop,
+  noteRevealExtent,
   type CurrentLineAlignment,
   type LineRevealPlacement,
+  type NoteRevealBounds,
 } from "../../lib/hunkScroll";
 import { inlineNoteStableKey } from "../../diff/reviewRenderPlan";
 import {
@@ -156,7 +158,7 @@ export function storedReviewNoteActions({
   onRemoveUserNote?: (noteId: string) => void;
   onReplyToNote?: (noteId: string, options?: { preserveViewport?: boolean }) => void;
   source: "agent" | "ai" | "user";
-  /** Whether the note's file can open a composer (`reviewFileTakesNewNotes`). */
+  /** Whether the note's file can open a composer (`reviewFileHasHunks`). */
   takesComposer?: boolean;
 }): VisibleAgentNote["actions"] {
   const actions: NonNullable<VisibleAgentNote["actions"]> = {};
@@ -672,7 +674,7 @@ export function DiffPane({
                 onRemoveUserNote,
                 onReplyToNote,
                 source,
-                takesComposer: reviewFileTakesNewNotes(file.metadata),
+                takesComposer: reviewFileHasHunks(file.metadata),
               })
             : undefined;
 
@@ -1920,15 +1922,17 @@ export function DiffPane({
   }, [allAgentNotesByFile, scrollToNote, selectedFile, selectedHunkIndex]);
 
   /** Absolute scroll offset and height of the note that reveal aims at, once it is measured. */
-  const selectedNoteBounds = useMemo(() => {
+  const selectedNoteBounds = useMemo((): NoteRevealBounds | null => {
     if (!revealNoteId || !selectedFile || selectedFileIndex < 0) {
       return null;
     }
 
-    // A hunkless file has no hunk bounds; its file-level notes hang beneath the file's row.
-    const sectionTop = reviewFileTakesNewNotes(selectedFile.metadata)
-      ? selectedEstimatedHunkBounds?.sectionTop
-      : fileSectionLayouts[selectedFileIndex]?.sectionTop;
+    // A hunkless file has no hunk bounds; its file-level notes hang beneath the file's message
+    // row, which a reveal keeps in view with the card when both fit (`noteRevealExtent`).
+    const fileLevel = !reviewFileHasHunks(selectedFile.metadata);
+    const sectionTop = fileLevel
+      ? fileSectionLayouts[selectedFileIndex]?.sectionTop
+      : selectedEstimatedHunkBounds?.sectionTop;
     if (sectionTop === undefined) {
       return null;
     }
@@ -1943,6 +1947,7 @@ export function DiffPane({
     return {
       top: sectionTop + noteRow.top,
       height: noteRow.height,
+      ...(fileLevel ? { leadTop: sectionTop } : {}),
     };
   }, [
     fileSectionLayouts,
@@ -1958,6 +1963,7 @@ export function DiffPane({
   const selectedEstimatedHunkEndRowId = selectedEstimatedHunkBounds?.endRowId ?? null;
   const selectedNoteTop = selectedNoteBounds?.top ?? null;
   const selectedNoteHeight = selectedNoteBounds?.height ?? null;
+  const selectedNoteLeadTop = selectedNoteBounds?.leadTop ?? null;
 
   /** The bodyTop of the currently selected file's section layout, used to floor hunk reveal scroll targets so they never cross above the owning file boundary. */
   const selectedFileBodyTop =
@@ -2339,9 +2345,10 @@ export function DiffPane({
       // hunk can request a top offset that is no longer reachable once the viewport hits EOF.
       // Using the reachable value keeps the reveal logic from fighting later manual scrolling.
       if (selectedNoteBounds) {
+        const noteExtent = noteRevealExtent(selectedNoteBounds, viewportHeight);
         const revealScrollTop = computeHunkRevealScrollTop({
-          hunkTop: selectedNoteBounds.top,
-          hunkHeight: selectedNoteBounds.height,
+          hunkTop: noteExtent.top,
+          hunkHeight: noteExtent.height,
           preferredTopPadding,
           viewportHeight,
         });
@@ -2424,6 +2431,7 @@ export function DiffPane({
     selectedHunkRevealRequestId,
     selectedFileBodyTop,
     selectedNoteHeight,
+    selectedNoteLeadTop,
     selectedNoteTop,
     suppressViewportSelectionSync,
   ]);

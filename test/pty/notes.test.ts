@@ -635,6 +635,11 @@ describe("PTY notes", () => {
         5_000,
       );
       expect(lineIndexOf(revealed, body)).toBeGreaterThan(lineIndexOf(revealed, message));
+
+      // The note is active but takes no composer, so E explains why instead of doing nothing.
+      await harness.pressAndWaitForText(session, ["shift", "e"], /has no diff hunks/, {
+        timeout: 5_000,
+      });
     } finally {
       session.close();
     }

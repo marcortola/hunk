@@ -30,7 +30,7 @@ import {
 } from "../../core/review/selectors";
 import {
   isRenderableStoredReviewNote,
-  reviewFileTakesNewNotes,
+  reviewFileHasHunks,
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
   type ReviewState,
@@ -148,7 +148,7 @@ function notePlacementFields(
   file: DiffFile,
   note: Pick<ReviewNote, "anchor">,
 ): { hunkIndex: number } | { placement: "file" } {
-  return reviewFileTakesNewNotes(file.metadata)
+  return reviewFileHasHunks(file.metadata)
     ? { hunkIndex: reviewNoteOwnerHunkIndex(note) }
     : { placement: "file" };
 }
@@ -280,7 +280,7 @@ export function buildSessionNoteSummaries(
         source,
         filePath: file.path,
         // A sidecar summary names no hunk, but a file-level one says so, as stored notes do.
-        ...(reviewFileTakesNewNotes(file.metadata) ? {} : { placement: "file" as const }),
+        ...(reviewFileHasHunks(file.metadata) ? {} : { placement: "file" as const }),
         oldRange: annotation.oldRange,
         newRange: annotation.newRange,
         body: noteBody(annotation),

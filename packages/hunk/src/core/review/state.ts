@@ -96,10 +96,11 @@ export type ReviewNotePlacementKind = "hunk" | "file";
 export type ReviewNotePlacement = { kind: "hunk"; hunkIndex: number } | { kind: "file" };
 
 /**
- * Whether a file can take a new note, a reply, or an edit composer: only one with hunks, since
- * every composer drafts at a hunk. A hunkless file still shows the notes it already has.
+ * Whether a file has diff hunks now. A hunkless file (a mode-only, rename-only, or
+ * whitespace-only change) draws one message row instead of a hunk body, hangs its notes beneath
+ * that row, and takes no composer, since every composer drafts at a hunk.
  */
-export function reviewFileTakesNewNotes(file: { hunks: readonly unknown[] }) {
+export function reviewFileHasHunks(file: { hunks: readonly unknown[] }) {
   return file.hunks.length > 0;
 }
 
@@ -116,14 +117,27 @@ export function reviewNotePlacement(
   note: ReviewAnchoredNote,
   file: { hunks: readonly unknown[] },
 ): ReviewNotePlacement {
-  if (!reviewFileTakesNewNotes(file)) return { kind: "file" };
+  if (!reviewFileHasHunks(file)) return { kind: "file" };
   const stored = reviewNoteOwnerHunkIndex(note);
   return { kind: "hunk", hunkIndex: Math.min(Math.max(stored, 0), file.hunks.length - 1) };
 }
 
-/** Explain why a file without hunks refuses a new note, whether a root, a reply, or an edit. */
-export function reviewFileLevelNoteRefusal(path: string) {
-  return `${path} has no diff hunks, so it cannot take a new note.`;
+/** What a refused composer would have done: start a note, edit one, or reply to one. */
+export type ReviewFileLevelNoteRefusalKind = "create" | "edit" | "reply";
+
+/**
+ * Explain why a file without hunks refuses a composer. A new note is refused outright; an edit or
+ * a reply names the removal a file-level note still takes.
+ */
+export function reviewFileLevelNoteRefusal(path: string, kind: ReviewFileLevelNoteRefusalKind) {
+  switch (kind) {
+    case "create":
+      return `${path} has no diff hunks, so it cannot take a new note.`;
+    case "edit":
+      return `${path} has no diff hunks, so its notes cannot be edited; you can still delete them.`;
+    case "reply":
+      return `${path} has no diff hunks, so its notes take no replies; you can still delete them.`;
+  }
 }
 
 /** Which line one note hangs beside, falling back to the new side's first line. */

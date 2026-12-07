@@ -93,6 +93,7 @@ const commandInputs = {
     side: side.optional(),
     line: positive.optional(),
     commentDirection: z.enum(["next", "prev"]).optional(),
+    noteId: z.string().min(1).max(128).optional(),
   }),
   reload_session: z.strictObject({
     ...selectorFields,

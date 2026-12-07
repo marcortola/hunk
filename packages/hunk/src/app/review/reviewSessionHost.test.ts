@@ -516,6 +516,36 @@ describe("ReviewSessionHost file replacement", () => {
     expect(notes.every((note) => !("hunkIndex" in note))).toBe(true);
   });
 
+  // Intent: `hunk session navigate --comment <id>` on a hunkless file lands on the file and makes
+  // the note active, where a line target would find no hunk to reveal.
+  test("reveals a note on a file without hunks by its id", () => {
+    const host = createTestHost([createTestNumberedFile(), createTestTwoHunkFile()]);
+    host.addLiveComment({ filePath: "alpha.ts", side: "new", line: 8, summary: "Line" }, "mcp:1");
+    host.setShowAgentNotes(true);
+    const numbered = createTestNumberedFile();
+    host.replaceFiles([
+      { ...numbered, metadata: { ...numbered.metadata, hunks: [] } },
+      createTestTwoHunkFile(),
+    ]);
+    host.selectHunk("beta", 1);
+
+    const result = host.navigateToLocation({
+      sessionId: "s-1",
+      filePath: "alpha.ts",
+      noteId: "mcp:1",
+    });
+
+    expect(result).toEqual({
+      fileId: "alpha",
+      filePath: "alpha.ts",
+      hunkIndex: 0,
+      revealed: "note",
+    });
+    expect(host.getSnapshot().selection).toMatchObject({ fileKey: host.fileKeyFor("alpha") });
+    expect(host.getSnapshot().activeNoteId).toBe("mcp:1");
+    expect(host.getAgentReveal()).toMatchObject({ hunkIndex: 0, noteId: "mcp:1" });
+  });
+
   test("drops notes on a file a reload removed from the published summaries", () => {
     const host = createTestHost([createTestNumberedFile(), createTestTwoHunkFile()]);
     host.addLiveComment({ filePath: "beta.ts", hunkIndex: 0, summary: "on beta" }, "mcp:1");

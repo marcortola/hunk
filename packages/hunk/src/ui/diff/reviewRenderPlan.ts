@@ -549,15 +549,32 @@ export function buildFileLevelNoteRows({
   fileId: string;
   visibleAgentNotes?: VisibleAgentNote[];
 }): PlannedReviewRow[] {
-  return visibleAgentNotes.map((note, noteIndex) => ({
-    kind: "inline-note",
-    key: `inline-note:${note.id}:file:${fileId}`,
-    stableKey: inlineNoteStableKey(note.id),
-    fileId,
-    annotationId: note.id,
-    annotation: note.annotation,
-    note,
-    noteCount: visibleAgentNotes.length,
-    noteIndex,
-  }));
+  // A card counts among the notes on its own anchor line, as a hunk's cards count per row, so
+  // a lone note never reads as one of several.
+  const anchorKey = (note: VisibleAgentNote) => {
+    const { side, line } = reviewNoteAnchorLine(note);
+    return `${side}:${line}`;
+  };
+  const countByAnchor = new Map<string, number>();
+  for (const note of visibleAgentNotes) {
+    countByAnchor.set(anchorKey(note), (countByAnchor.get(anchorKey(note)) ?? 0) + 1);
+  }
+
+  const seenByAnchor = new Map<string, number>();
+  return visibleAgentNotes.map((note): PlannedReviewRow => {
+    const key = anchorKey(note);
+    const noteIndex = seenByAnchor.get(key) ?? 0;
+    seenByAnchor.set(key, noteIndex + 1);
+    return {
+      kind: "inline-note",
+      key: `inline-note:${note.id}:file:${fileId}`,
+      stableKey: inlineNoteStableKey(note.id),
+      fileId,
+      annotationId: note.id,
+      annotation: note.annotation,
+      note,
+      noteCount: countByAnchor.get(key) ?? 1,
+      noteIndex,
+    };
+  });
 }

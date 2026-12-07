@@ -48,9 +48,15 @@ function actedHost(fixture: ReviewNotePlacementFixture) {
   return host;
 }
 
-/** Sort one consumer's placements by note id so surfaces with different orders compare. */
-function sorted(notes: ReviewNotePlacementProjection["notes"]): ReviewNotePlacementProjection {
-  return { notes: [...notes].sort((left, right) => left.id.localeCompare(right.id)) };
+/**
+ * Report one consumer's placements in the order the surface itself lists or draws them, so a
+ * surface that walks a file's notes in another order disagrees as plainly as one that misplaces
+ * a note.
+ */
+function inSurfaceOrder(
+  notes: ReviewNotePlacementProjection["notes"],
+): ReviewNotePlacementProjection {
+  return { notes };
 }
 
 export const coreNotePlacementConsumer: ReviewNotePlacementConsumer = {
@@ -66,7 +72,7 @@ export const coreNotePlacementConsumer: ReviewNotePlacementConsumer = {
       ),
     });
     const sidecar = shared.notes.filter((entry) => entry.origin === "sidecar");
-    return sorted(
+    return inSurfaceOrder(
       selectReviewNoteList(host.getSnapshot(), sidecar).flatMap((file) =>
         file.threads.flatMap((thread) => {
           const placement: ConformanceNotePlacement =
@@ -106,7 +112,7 @@ export const terminalNotePlacementConsumer: ReviewNotePlacementConsumer = {
       filterQuery: "",
     });
 
-    return sorted(
+    return inSurfaceOrder(
       allFiles.flatMap((file, fileIndex) => {
         // Each annotation resolves its anchor once, as the diff pane does before planning rows.
         const visibleAgentNotes = (file.agent?.annotations ?? [])
@@ -156,7 +162,7 @@ export const browserNotePlacementConsumer: ReviewNotePlacementConsumer = {
     const sidecar = shared.notes.filter((entry) => entry.origin === "sidecar");
 
     // The page reads each file's hunks from the review document it fetched, as `FileSection` does.
-    return sorted(
+    return inSurfaceOrder(
       host.getDocument().files.flatMap((file, fileIndex) =>
         planReviewFileNotes({
           file: { key: file.key, hunks: file.hunks },
@@ -189,7 +195,7 @@ export const sessionSnapshotNotePlacementConsumer: ReviewNotePlacementConsumer =
   project(fixture) {
     const host = actedHost(fixture);
     const paths = host.getFiles().map((file) => file.path);
-    return sorted(
+    return inSurfaceOrder(
       host.getReviewNoteSummaries().map((note) => ({
         id: note.noteId,
         file: paths.indexOf(note.filePath),

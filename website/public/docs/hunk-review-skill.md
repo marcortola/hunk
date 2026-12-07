@@ -88,6 +88,7 @@ hunk session navigate --repo . --prev-comment
 - `--new-line` / `--old-line` are 1-based line numbers on that diff side
 - A line target lands the user's viewport on that exact line (falling back to its hunk when the line is inside a collapsed region); `--hunk` lands on the hunk
 - Use either `--next-comment` or `--prev-comment`, not both
+- `--next-comment` and `--prev-comment` walk annotated hunks, so they skip file-level comments on a file with no diff hunks; `--comment <id>` reaches one and makes it the active note
 
 ### Reload
 

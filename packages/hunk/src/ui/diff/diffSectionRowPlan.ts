@@ -1,5 +1,5 @@
 import { reviewExpansionSide } from "../../core/review/expansion";
-import { reviewFileTakesNewNotes, reviewNoteOwnerHunkIndex } from "../../core/review/state";
+import { reviewFileHasHunks, reviewNoteOwnerHunkIndex } from "../../core/review/state";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import type { DiffFile } from "../../core/changeset/model";
@@ -85,7 +85,7 @@ export function buildDiffSectionRowPlan({
 
   // A hunkless file draws only its message row, which the body renders, and the file-level
   // notes beneath it. A scope never reaches such a file, so no scope filter applies here.
-  if (!reviewFileTakesNewNotes(file.metadata)) {
+  if (!reviewFileHasHunks(file.metadata)) {
     return {
       lineNumberDigits: String(findMaxLineNumber(file)).length,
       plannedRows: buildFileLevelNoteRows({ fileId: file.id, visibleAgentNotes }),
@@ -100,7 +100,6 @@ export function buildDiffSectionRowPlan({
   const scopeBindsEveryHunk =
     visibleHunkIndexes !== undefined &&
     visibleHunkIndexes.size > 0 &&
-    file.metadata.hunks.length > 0 &&
     file.metadata.hunks.every((_, hunkIndex) => visibleHunkIndexes.has(hunkIndex));
   const scopedHunkIndexes = scopeBindsEveryHunk ? undefined : visibleHunkIndexes;
 

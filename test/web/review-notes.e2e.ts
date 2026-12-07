@@ -115,6 +115,12 @@ test("renders sidecar notes, STML markup, and the session title", async ({ page 
   await renamed.scrollIntoViewIfNeeded();
   await expect(renamed.locator(".file-level-notes .note-card")).toHaveCount(1);
   await expect(noteCard(page, "Renamed only.")).toBeVisible();
+  // Those notes are the file's body: marking it viewed collapses them behind a chevron that
+  // reopens them.
+  await renamed.locator(".viewed-toggle input").click();
+  await expect(noteCard(page, "Renamed only.")).toBeHidden();
+  await renamed.getByRole("button", { name: "Expand file" }).click();
+  await expect(noteCard(page, "Renamed only.")).toBeVisible();
 
   await page.getByRole("radio", { name: "Flat" }).click();
   await expect(

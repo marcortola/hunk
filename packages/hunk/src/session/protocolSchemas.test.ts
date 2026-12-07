@@ -208,7 +208,11 @@ describe("session daemon request validation", () => {
       {
         action: "reload",
         selector: { sessionId: "s-1" },
-        nextInput: { kind: "show", ref: "HEAD~1", options: { animations: false } },
+        nextInput: {
+          kind: "show",
+          ref: "HEAD~1",
+          options: { animations: false },
+        },
       },
       {
         action: "reload",
@@ -320,7 +324,12 @@ describe("session daemon request validation", () => {
     ).toThrow("Invalid Hunk session daemon response for list.");
     expect(() =>
       parseSessionDaemonResponse("list", {
-        sessions: [{ ...session, review: { ...review, title: "x".repeat(2 * 1024 + 1) } }],
+        sessions: [
+          {
+            ...session,
+            review: { ...review, title: "x".repeat(2 * 1024 + 1) },
+          },
+        ],
       }),
     ).toThrow("Invalid Hunk session daemon response for list.");
   });
@@ -369,6 +378,41 @@ describe("session daemon request validation", () => {
         },
       }),
     ).toThrow("Invalid Hunk session daemon response for navigate.");
+  });
+
+  // Intent: the schema accepts exactly the note placements the snapshot decoder in
+  // `broker/wire.ts` accepts, so a file-level note never also claims an owner hunk.
+  test("requires one placement per live comment and at most one per review note", () => {
+    const comment = {
+      commentId: "c-1",
+      filePath: "bin/run.sh",
+      side: "new",
+      line: 2,
+      summary: "Mode change",
+      createdAt: "2026-03-22T00:00:00.000Z",
+    };
+    const note = {
+      noteId: "n-1",
+      source: "user",
+      filePath: "bin/run.sh",
+      body: "Why executable?",
+      createdAt: "2026-03-22T00:00:00.000Z",
+      editable: true,
+    };
+    const parse = (entry: object) => () =>
+      parseSessionDaemonResponse("comment-list", { comments: [entry] });
+
+    expect(parse({ ...comment, hunkIndex: 0 })).not.toThrow();
+    expect(parse({ ...comment, placement: "file" })).not.toThrow();
+    expect(parse({ ...note })).not.toThrow();
+    expect(parse({ ...note, placement: "file" })).not.toThrow();
+    for (const entry of [
+      comment,
+      { ...comment, hunkIndex: 0, placement: "file" },
+      { ...note, hunkIndex: 0, placement: "file" },
+    ]) {
+      expect(parse(entry)).toThrow("Invalid Hunk session daemon response for comment-list.");
+    }
   });
 
   test("rejects malformed highlight payloads", () => {

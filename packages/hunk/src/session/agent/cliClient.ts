@@ -532,6 +532,11 @@ export function formatNavigationOutput(
   selector: SessionSelectorInput,
   result: NavigatedSelectionResult,
 ) {
+  if (result.revealed === "note") {
+    const where = result.selectedHunk ? `hunk ${result.hunkIndex + 1}` : "(no diff hunks)";
+    return `Revealed the note in ${formatSessionPath(result.filePath)} ${where} of ${formatSessionSelector(selector)}.\n`;
+  }
+
   if (result.revealed === "line" && result.line !== undefined) {
     return `Revealed ${formatSessionPath(result.filePath)}:${result.line} (${result.side}) in hunk ${result.hunkIndex + 1} of ${formatSessionSelector(selector)}.\n`;
   }
@@ -587,15 +592,26 @@ function formatSummaryHunk(summary: { hunkIndex?: number; placement?: "file" }) 
     : String(summary.hunkIndex + 1);
 }
 
-/** Name the lines a file-level note keeps its anchor on, since no hunk locates it. */
+/**
+ * Name the lines a file-level note keeps its anchor on, since no hunk locates it. A line note
+ * keeps only its own side's range, so each range present names the side it was written on; a
+ * range spanning both sides names both.
+ */
 function formatFileLevelNoteLines(note: SessionReviewNoteSummary) {
   if (note.placement !== "file") return "";
-  const side = note.newRange ? "new" : "old";
-  const range = note.newRange ?? note.oldRange;
-  if (!range) return "";
-  return range[0] === range[1]
-    ? `, ${side} line ${range[0]}`
-    : `, ${side} lines ${range[0]}-${range[1]}`;
+  const sides = [
+    ["old", note.oldRange],
+    ["new", note.newRange],
+  ] as const;
+  return sides
+    .map(([side, range]) =>
+      !range
+        ? ""
+        : range[0] === range[1]
+          ? `, ${side} line ${range[0]}`
+          : `, ${side} lines ${range[0]}-${range[1]}`,
+    )
+    .join("");
 }
 
 export function formatCommentListOutput(

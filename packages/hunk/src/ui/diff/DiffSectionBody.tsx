@@ -10,7 +10,7 @@ import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile } from "../../core/changeset/model";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import type { UserNoteLineTarget } from "../../core/liveComments";
-import { reviewFileTakesNewNotes } from "../../core/review/state";
+import { reviewFileHasHunks } from "../../core/review/state";
 import { AgentInlineNote } from "../components/panes/AgentInlineNote";
 import type { VisibleAgentNote } from "../lib/agentAnnotations";
 import type { CopySelectedRowRange } from "../lib/diffSpatial";
@@ -368,7 +368,7 @@ export function DiffSectionBody({
 
   // A hunkless file shows its message row, then every file-level note beneath it unwindowed:
   // the geometry measures the same message height above the same note rows.
-  if (!reviewFileTakesNewNotes(file.metadata)) {
+  if (!reviewFileHasHunks(file.metadata)) {
     return (
       <box style={{ width: "100%", flexDirection: "column" }}>
         <box

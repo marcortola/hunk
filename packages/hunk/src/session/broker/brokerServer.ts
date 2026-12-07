@@ -332,6 +332,11 @@ function resolveNavigateCommandInput(
       );
     }
 
+    // A note on a hunkless file has no row to land on, so the session reveals the note itself.
+    if (comment.placement === "file") {
+      return { ...input.selector, filePath: comment.filePath, noteId: comment.commentId };
+    }
+
     // Exact coordinates let the session reveal the annotated row and derive its containing hunk.
     return {
       ...input.selector,

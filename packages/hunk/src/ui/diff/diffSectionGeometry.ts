@@ -2,7 +2,7 @@ import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile } from "../../core/changeset/model";
 import type { ReviewHunkSpan } from "../../core/review/geometry";
-import { reviewFileTakesNewNotes } from "../../core/review/state";
+import { reviewFileHasHunks } from "../../core/review/state";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import { measureAgentInlineNoteHeight } from "../components/panes/AgentInlineNote";
 import type { VisibleAgentNote } from "../lib/agentAnnotations";
@@ -358,7 +358,7 @@ export function measureDiffSectionGeometry(
     wrapLines,
   });
   // A hunkless file's body opens with its message row; its file-level notes stack beneath it.
-  let bodyHeight = reviewFileTakesNewNotes(file.metadata) ? 0 : HUNKLESS_FILE_MESSAGE_HEIGHT;
+  let bodyHeight = reviewFileHasHunks(file.metadata) ? 0 : HUNKLESS_FILE_MESSAGE_HEIGHT;
 
   for (const row of plannedRows) {
     if (row.kind === "diff-row" && row.anchorId && !hunkAnchorRows.has(row.hunkIndex)) {

@@ -350,6 +350,40 @@ describe("handleSessionApiRequest", () => {
     });
   });
 
+  // Intent: a note on a hunkless file has no row for its line, so the session is asked to reveal
+  // the note itself rather than a line no hunk draws.
+  test("forwards a file-level comment as the note to reveal", async () => {
+    const { state, calls } = createFakeState({
+      listComments: () => [
+        {
+          commentId: "comment-2",
+          filePath: "bin/run.sh",
+          placement: "file",
+          side: "new",
+          line: 2,
+          summary: "Mode change",
+          createdAt: "2026-08-25T00:00:00.000Z",
+        },
+      ],
+    });
+    const response = await handleSessionApiRequest(
+      state,
+      apiRequest({
+        action: "navigate",
+        selector: { sessionId: "s-1" },
+        commentId: "comment-2",
+      } as SessionDaemonRequest),
+    );
+
+    expect(response.status).toBe(200);
+    const dispatch = calls.find((call) => call.method === "dispatchCommand");
+    expect((dispatch!.args[0] as { input: unknown }).input).toEqual({
+      sessionId: "s-1",
+      filePath: "bin/run.sh",
+      noteId: "comment-2",
+    });
+  });
+
   test("rejects navigation to an unknown comment id", async () => {
     const { state } = createFakeState();
     const response = await handleSessionApiRequest(

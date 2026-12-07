@@ -29,6 +29,7 @@ import type { ReviewIntent } from "../review/intents";
 import type { ReviewSelectionScope } from "../review/navigation";
 import {
   selectActiveEditableReviewNoteId,
+  selectActiveFileLevelNoteRefusal,
   selectActiveRemovableReviewNote,
   selectActiveReplyableReviewNoteId,
   selectNormalizedSelection,
@@ -754,6 +755,25 @@ export function lowerAppCommandToReviewIntent(
       return target ? { type: "expansion/toggle", ...target } : undefined;
     }
     case undefined:
+      return undefined;
+  }
+}
+
+/**
+ * Say why a note key that lowered to nothing refuses the active note, when the reason is its
+ * hunkless file: `E` and `R` take no composer there, and a reader pressing them should learn why
+ * rather than see nothing happen. Undefined for every other command and every other reason.
+ */
+export function appCommandFileLevelNoteRefusal(
+  entry: AppCommandCatalogEntry,
+  state: AppCommandLoweringContext["state"],
+): string | undefined {
+  switch (entry.review?.kind) {
+    case "notes/start-edit-active":
+      return selectActiveFileLevelNoteRefusal(state, "edit");
+    case "notes/start-reply-active":
+      return selectActiveFileLevelNoteRefusal(state, "reply");
+    default:
       return undefined;
   }
 }

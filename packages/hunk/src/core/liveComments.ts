@@ -9,7 +9,7 @@ import {
 } from "./review/geometry";
 import {
   reviewFileLevelNoteRefusal,
-  reviewFileTakesNewNotes,
+  reviewFileHasHunks,
   type ReviewStoredNote,
 } from "./review/state";
 
@@ -97,8 +97,8 @@ export function resolveCommentTarget(
     line?: number;
   },
 ): ResolvedCommentTarget {
-  if (!reviewFileTakesNewNotes(file.metadata)) {
-    throw new Error(reviewFileLevelNoteRefusal(input.filePath));
+  if (!reviewFileHasHunks(file.metadata)) {
+    throw new Error(reviewFileLevelNoteRefusal(input.filePath, "create"));
   }
 
   if (input.hunkIndex !== undefined) {
