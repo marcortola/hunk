@@ -110,6 +110,7 @@ const LIVE_COMMENT_KEYS = exhaustiveKeys<SessionLiveCommentSummary>()([
   "parentId",
   "filePath",
   "hunkIndex",
+  "placement",
   "side",
   "line",
   "summary",
@@ -123,6 +124,7 @@ const REVIEW_NOTE_KEYS = exhaustiveKeys<SessionReviewNoteSummary>()([
   "source",
   "filePath",
   "hunkIndex",
+  "placement",
   "oldRange",
   "newRange",
   "body",
@@ -437,6 +439,8 @@ function pinRegistration(registration: HunkSessionRegistration): HunkSessionRegi
 /** The fullest live state a session publishes: selection, notes, comments, and its position. */
 function createCorpusState(registration: HunkSessionRegistration): HunkSessionState {
   const file = registration.info.files[0]!;
+  // The whitespace-only file has no hunks, so its notes carry the file-level placement.
+  const hunkless = registration.info.files.find((candidate) => candidate.hunks.length === 0)!;
   const rootComment: SessionLiveCommentSummary = {
     commentId: "comment-1",
     filePath: file.path,
@@ -475,6 +479,25 @@ function createCorpusState(registration: HunkSessionRegistration): HunkSessionSt
     source: "agent",
     editable: false,
   };
+  const fileLevelComment: SessionLiveCommentSummary = {
+    commentId: "comment-3",
+    filePath: hunkless.path,
+    placement: "file",
+    side: "new",
+    line: 4,
+    summary: "File-level live comment",
+    createdAt: FIXED_TIMESTAMP,
+  };
+  const fileLevelNote: SessionReviewNoteSummary = {
+    noteId: "note-3",
+    source: "user",
+    filePath: hunkless.path,
+    placement: "file",
+    newRange: [4, 4],
+    body: "A file-level user note",
+    createdAt: FIXED_TIMESTAMP,
+    editable: true,
+  };
   return {
     selectedFileId: file.id,
     selectedFilePath: file.path,
@@ -483,10 +506,10 @@ function createCorpusState(registration: HunkSessionRegistration): HunkSessionSt
     selectedHunkNewRange: [1, 1],
     showAgentNotes: true,
     noteMarkupWidth: 72,
-    liveCommentCount: 2,
-    liveComments: [rootComment, reply],
-    reviewNoteCount: 2,
-    reviewNotes: [note, replyNote],
+    liveCommentCount: 3,
+    liveComments: [rootComment, reply, fileLevelComment],
+    reviewNoteCount: 3,
+    reviewNotes: [note, replyNote, fileLevelNote],
     reviewPublication: { generation: FIXED_GENERATION, stateRevision: 3 },
     reviewSharedStateRevision: 2,
   };

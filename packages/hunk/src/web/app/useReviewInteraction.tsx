@@ -21,7 +21,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { reviewDefaultHunkLineTarget } from "../../core/review/geometry";
 import { selectStoredReviewNoteById } from "../../core/review/selectors";
-import { reviewNoteOwnerHunkIndex } from "../../core/review/state";
+import {
+  reviewFileLevelNoteRefusal,
+  reviewFileTakesNewNotes,
+  reviewNoteOwnerHunkIndex,
+} from "../../core/review/state";
 import type { ReviewSide } from "../../core/review/types";
 import {
   lowerAppCommandToReviewIntent,
@@ -35,7 +39,7 @@ import { NoteComposerView } from "../notes/NoteComposerView";
 import { noteRemovalAction, saveNoteComposer } from "../notes/noteActions";
 import type { WebNoteActionHints, WebNoteCardAction } from "../notes/noteCards";
 import type { ReviewNoteInteraction } from "../notes/noteInteraction";
-import { reviewNotePlacement } from "../notes/noteProjection";
+import { reviewNoteLinePlacement } from "../notes/noteProjection";
 import { reviewNoteLineTarget, reviewNoteRangeTarget } from "../notes/noteTargets";
 import type { ReviewSession } from "../session/reviewSession";
 import { planReviewFileRender } from "../stream/fileProjection";
@@ -119,7 +123,12 @@ export function useReviewInteraction(
       const entry = selectStoredReviewNoteById(state, noteId);
       const view = entry ? fileView(entry.note.fileKey) : undefined;
       if (!entry || !view) return;
-      const placement = reviewNotePlacement(entry.note, { hunks: view.drawn });
+      // A composer drafts at a hunk, which a hunkless file's file-level note does not have.
+      if (!reviewFileTakesNewNotes(view.file)) {
+        toasts.show(reviewFileLevelNoteRefusal(view.file.path));
+        return;
+      }
+      const placement = reviewNoteLinePlacement(entry.note, { hunks: view.drawn });
       showFileDiff?.(entry.note.fileKey);
       composers.open({
         kind,
@@ -131,7 +140,7 @@ export function useReviewInteraction(
         contentIdentity: view.file.contentIdentity,
       });
     },
-    [composers, fileView, refuseIfEnded, review, showFileDiff],
+    [composers, fileView, refuseIfEnded, review, showFileDiff, toasts],
   );
 
   /** Open a composer for a new note on the selected hunk's default line (`c`). */

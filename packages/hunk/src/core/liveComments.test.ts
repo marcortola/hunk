@@ -56,6 +56,21 @@ describe("live comment helpers", () => {
     });
   });
 
+  // Intent: `comment add` on a file that renders no hunks fails with a clear error.
+  test("refuses a comment on a file with no hunks", () => {
+    const example = createExampleDiffFile();
+    const file = { ...example, metadata: { ...example.metadata, hunks: [] } };
+
+    expect(() =>
+      resolveCommentTarget(file, {
+        filePath: "src/example.ts",
+        side: "new",
+        line: 1,
+        summary: "x",
+      }),
+    ).toThrow("src/example.ts has no diff hunks, so it cannot take a new note.");
+  });
+
   test("carries STML markup through to the live annotation", () => {
     const comment = buildLiveComment(
       {

@@ -10,6 +10,7 @@ import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile } from "../../core/changeset/model";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import type { UserNoteLineTarget } from "../../core/liveComments";
+import { reviewFileTakesNewNotes } from "../../core/review/state";
 import { AgentInlineNote } from "../components/panes/AgentInlineNote";
 import type { VisibleAgentNote } from "../lib/agentAnnotations";
 import type { CopySelectedRowRange } from "../lib/diffSpatial";
@@ -21,7 +22,12 @@ import { buildLineHighlightPaintIndex } from "./lineHighlightPaint";
 import type { ValidatedLineHighlight } from "../highlights/validate";
 import { spansForHighlightedSourceLine, type DiffRow } from "./diffRows";
 import { plannedReviewRowVisible } from "./reviewRowGeometry";
-import { buildDiffSectionRowPlan, type DiffSectionRowPlan } from "./diffSectionRowPlan";
+import {
+  buildDiffSectionRowPlan,
+  HUNKLESS_FILE_MESSAGE_HEIGHT,
+  type DiffSectionRowPlan,
+} from "./diffSectionRowPlan";
+import type { PlannedReviewRow } from "./reviewRenderPlan";
 import { resolveVisiblePlannedRowWindow, type VisibleBodyBounds } from "./rowWindowing";
 import { diffMessage, fitText } from "./plannedRowText";
 import { DiffRowView } from "./DiffRowView";
@@ -332,17 +338,52 @@ export function DiffSectionBody({
     );
   }
 
-  if (file.metadata.hunks.length === 0) {
+  /** Render one note card row, whether it hangs beneath a diff row or beneath a hunkless file. */
+  const renderInlineNoteRow = (plannedRow: Extract<PlannedReviewRow, { kind: "inline-note" }>) => (
+    <box
+      key={plannedRow.key}
+      id={reviewRowId(plannedRow.key)}
+      style={{ width: "100%", flexDirection: "column" }}
+      onMouseOver={clearHoveredRow}
+    >
+      <AgentInlineNote
+        annotation={plannedRow.annotation}
+        anchorSide={plannedRow.anchorSide}
+        draft={plannedRow.note.draft}
+        actions={plannedRow.note.actions}
+        active={plannedRow.note.active}
+        actionKeyLabels={plannedRow.note.actionKeyLabels}
+        onActivate={plannedRow.note.onActivate}
+        thread={plannedRow.note.thread}
+        file={file}
+        layout={layout}
+        noteCount={plannedRow.noteCount}
+        noteIndex={plannedRow.noteIndex}
+        rangeGuideConnection={plannedRow.rangeGuideConnection}
+        theme={theme}
+        width={width}
+      />
+    </box>
+  );
+
+  // A hunkless file shows its message row, then every file-level note beneath it unwindowed:
+  // the geometry measures the same message height above the same note rows.
+  if (!reviewFileTakesNewNotes(file.metadata)) {
     return (
-      <box
-        style={{
-          width: "100%",
-          paddingLeft: 1,
-          paddingRight: 1,
-          paddingBottom: 1,
-        }}
-      >
-        <text fg={theme.muted}>{fitText(diffMessage(file), Math.max(1, width - 2))}</text>
+      <box style={{ width: "100%", flexDirection: "column" }}>
+        <box
+          style={{
+            width: "100%",
+            height: HUNKLESS_FILE_MESSAGE_HEIGHT,
+            paddingLeft: 1,
+            paddingRight: 1,
+          }}
+        >
+          <text fg={theme.muted}>{fitText(diffMessage(file), Math.max(1, width - 2))}</text>
+        </box>
+        {plannedRows.map((plannedRow) =>
+          plannedRow.kind === "inline-note" ? renderInlineNoteRow(plannedRow) : null,
+        )}
       </box>
     );
   }
@@ -375,32 +416,7 @@ export function DiffSectionBody({
         }
 
         if (plannedRow.kind === "inline-note") {
-          return (
-            <box
-              key={plannedRow.key}
-              id={rowId}
-              style={{ width: "100%", flexDirection: "column" }}
-              onMouseOver={clearHoveredRow}
-            >
-              <AgentInlineNote
-                annotation={plannedRow.annotation}
-                anchorSide={plannedRow.anchorSide}
-                draft={plannedRow.note.draft}
-                actions={plannedRow.note.actions}
-                active={plannedRow.note.active}
-                actionKeyLabels={plannedRow.note.actionKeyLabels}
-                onActivate={plannedRow.note.onActivate}
-                thread={plannedRow.note.thread}
-                file={file}
-                layout={layout}
-                noteCount={plannedRow.noteCount}
-                noteIndex={plannedRow.noteIndex}
-                rangeGuideConnection={plannedRow.rangeGuideConnection}
-                theme={theme}
-                width={width}
-              />
-            </box>
-          );
+          return renderInlineNoteRow(plannedRow);
         }
 
         if (plannedRow.kind === "hunk-gap") {

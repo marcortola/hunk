@@ -4,6 +4,7 @@ import {
   reconcileReviewNoteResolution,
   createInitialReviewState,
   isRenderableStoredReviewNote,
+  reviewNotePlacement,
   reviewNoteVisibleByPolicy,
 } from "./state";
 import type { ReviewStoredNote } from "./state";
@@ -96,5 +97,22 @@ describe("reconcileReviewNoteResolution", () => {
     expect(reconcileReviewNoteResolution(entry(1), true)).toBe("stale");
     expect(reconcileReviewNoteResolution(entry(7), true)).toBe("stale");
     expect(reconcileReviewNoteResolution(entry(0, "stale"), true)).toBe("stale");
+  });
+});
+
+describe("reviewNotePlacement", () => {
+  const note = (ownerHunkIndex: number) => ({
+    anchor: { intersectingHunkIndices: [ownerHunkIndex], ownerHunkIndex },
+  });
+
+  test("hangs a note beneath the file's row when the file has no hunks, whatever it stored", () => {
+    expect(reviewNotePlacement(note(0), { hunks: [] })).toEqual({ kind: "file" });
+    expect(reviewNotePlacement(note(3), { hunks: [] })).toEqual({ kind: "file" });
+  });
+
+  test("hangs a note at its stored owner, clamped to the hunks the file has now", () => {
+    const hunks = [{}, {}];
+    expect(reviewNotePlacement(note(1), { hunks })).toEqual({ kind: "hunk", hunkIndex: 1 });
+    expect(reviewNotePlacement(note(5), { hunks })).toEqual({ kind: "hunk", hunkIndex: 1 });
   });
 });

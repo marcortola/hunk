@@ -89,6 +89,43 @@ export function reviewNoteOwnerHunkIndex(note: ReviewAnchoredNote) {
   return note.anchor.ownerHunkIndex ?? note.anchor.intersectingHunkIndices[0] ?? 0;
 }
 
+/** Where a note hangs in its file as drawn now: beneath one hunk, or beneath the file's row. */
+export type ReviewNotePlacementKind = "hunk" | "file";
+
+/** One note's placement against the file's current hunks. */
+export type ReviewNotePlacement = { kind: "hunk"; hunkIndex: number } | { kind: "file" };
+
+/**
+ * Whether a file can take a new note, a reply, or an edit composer: only one with hunks, since
+ * every composer drafts at a hunk. A hunkless file still shows the notes it already has.
+ */
+export function reviewFileTakesNewNotes(file: { hunks: readonly unknown[] }) {
+  return file.hunks.length > 0;
+}
+
+/**
+ * Place one note against the hunks its file has now.
+ *
+ * A file with no hunks (a mode-only, rename-only, or whitespace-only change) still keeps the
+ * notes a reload or a sidecar anchored to it; they hang beneath the file's row as file-level
+ * notes rather than borrowing a hunk that does not exist. A file with hunks places the note at
+ * its stored owner, clamped to the hunks that exist now. The stored anchor is never rewritten,
+ * so a later reload that restores the hunks places the note at its owner again.
+ */
+export function reviewNotePlacement(
+  note: ReviewAnchoredNote,
+  file: { hunks: readonly unknown[] },
+): ReviewNotePlacement {
+  if (!reviewFileTakesNewNotes(file)) return { kind: "file" };
+  const stored = reviewNoteOwnerHunkIndex(note);
+  return { kind: "hunk", hunkIndex: Math.min(Math.max(stored, 0), file.hunks.length - 1) };
+}
+
+/** Explain why a file without hunks refuses a new note, whether a root, a reply, or an edit. */
+export function reviewFileLevelNoteRefusal(path: string) {
+  return `${path} has no diff hunks, so it cannot take a new note.`;
+}
+
 /** Which line one note hangs beside, falling back to the new side's first line. */
 export function reviewNoteAnchorLine(note: ReviewAnchoredNote): ReviewLineAddress {
   return note.anchor.preferred ?? { side: "new", line: 1 };

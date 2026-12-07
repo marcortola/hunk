@@ -55,6 +55,7 @@ import {
   useBinaryFileSizes,
 } from "../previews/FilePreviews";
 import type { ReviewFileGeometry } from "./hunkGeometry";
+import { FileLevelNotes } from "./FileLevelNotes";
 import { PierreFileView } from "./PierreFileView";
 import { SessionEndedContext } from "../session/sessionEnded";
 import type { ReviewViewedStatus } from "../viewed/viewedFiles";
@@ -372,11 +373,12 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
   const expandedGaps = plan?.gaps.filter((gap) => gap.state !== "collapsed").length ?? 0;
   const { liveNotes, userNotes, showAgentNotes, sidecarNotes } = props;
   const sessionEnded = useContext(SessionEndedContext);
-  // Notes hang from lines as drawn, so expanded context counts; the plan's metadata is that.
+  // Notes hang from lines as drawn, so expanded context counts; the plan's metadata is that. A
+  // hunkless file draws nothing, so its notes form one file-level group beneath its header.
   const noteGroups = useMemo(() => {
-    if (!plan?.metadata) return [];
+    if (!plan) return [];
     const groups = planReviewFileNotes({
-      file: { key: fileKey, hunks: plan.metadata.hunks },
+      file: { key: fileKey, hunks: plan.metadata?.hunks ?? plan.file.hunks },
       state: {
         liveNotes: liveNotes as ReviewStoredNote[],
         userNotes: userNotes as ReviewStoredNote[],
@@ -436,9 +438,25 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
           >
             {!plan ? (
               <p className="file-placeholder">Loading…</p>
-            ) : plan.emptyReason === "too-large" ? (
-              <p className="file-placeholder">{TOO_LARGE_MESSAGE}</p>
-            ) : plan.emptyReason ? null : mounted ? (
+            ) : plan.emptyReason ? (
+              <>
+                {plan.emptyReason === "too-large" ? (
+                  <p className="file-placeholder">{TOO_LARGE_MESSAGE}</p>
+                ) : null}
+                {mounted ? (
+                  <FileLevelNotes
+                    noteGroups={noteGroups}
+                    onNoteAction={(action, noteId) =>
+                      props.interaction.onNoteAction(fileKey, action, noteId)
+                    }
+                    activeNoteId={props.activeNoteId}
+                    {...(props.interaction.actionHints
+                      ? { actionHints: props.interaction.actionHints }
+                      : {})}
+                  />
+                ) : null}
+              </>
+            ) : mounted ? (
               <PierreFileView
                 plan={plan}
                 layout={layout}

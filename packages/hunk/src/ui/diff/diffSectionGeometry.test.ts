@@ -507,6 +507,39 @@ describe("measureDiffSectionGeometry", () => {
     expect(metrics.rowBounds).toEqual([]);
   });
 
+  // Intent: notes on a file with no hunks stack beneath its one-row message in the measured
+  // height, widen no hunk, and stay selectable note targets for navigation and reveal.
+  test("stacks a hunkless file's notes beneath its message row", () => {
+    const file = createTestDiffFile({
+      after: "const stable = true;\n",
+      before: "const stable = true;\n",
+      id: "empty",
+      path: "empty.ts",
+    });
+    const visibleAgentNotes: VisibleAgentNote[] = [
+      createVisibleAgentNote([], {
+        id: "annotation:empty:0",
+        annotation: { newRange: [1, 1], summary: "Sidecar on a mode change" },
+      }),
+      createVisibleAgentNote([], {
+        id: "note:mine",
+        annotation: { newRange: [1, 1], summary: "Why executable?" },
+        source: "user",
+        thread: { noteId: "mine", depth: 0 },
+      }),
+    ];
+
+    const metrics = measureDiffSectionGeometry(file, "split", true, theme, visibleAgentNotes, 120);
+
+    expect(metrics.hunkBounds.size).toBe(0);
+    expect(metrics.rowBounds.map((row) => row.noteTarget?.noteId)).toEqual([undefined, "mine"]);
+    expect(metrics.rowBounds[0]!.top).toBe(1);
+    expect(metrics.rowBounds[1]!.top).toBe(
+      metrics.rowBounds[0]!.top + metrics.rowBounds[0]!.height,
+    );
+    expect(metrics.bodyHeight).toBe(metrics.rowBounds[1]!.top + metrics.rowBounds[1]!.height);
+  });
+
   test("can measure a header-only hunk stream without line rows", () => {
     const file = createTestHeaderOnlyDiffFile();
 

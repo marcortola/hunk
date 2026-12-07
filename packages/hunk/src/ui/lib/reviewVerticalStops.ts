@@ -12,7 +12,6 @@ export type ReviewVerticalStop =
   | {
       kind: "note";
       fileId: string;
-      hunkIndex: number;
       noteId: string;
       stableKey: string;
     };
@@ -54,7 +53,7 @@ export function buildReviewVerticalStops(
       const target =
         fileViewRow?.kind === "inline-note"
           ? fileViewRow.note.source !== "draft" && fileViewRow.note.thread?.noteId
-            ? { noteId: fileViewRow.note.thread.noteId, hunkIndex: fileViewRow.hunkIndex }
+            ? { noteId: fileViewRow.note.thread.noteId }
             : undefined
           : bounds.noteTarget;
       if (target) {

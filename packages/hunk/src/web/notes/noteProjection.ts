@@ -6,7 +6,9 @@
  * included), sidecar annotations follow `reviewNoteVisibleByPolicy`, and where a note hangs is
  * `reviewNoteAnchorLine` with `reviewNoteOwnerHunkIndex` as the fallback when that line is not
  * on screen — a note anchored to collapsed context hangs from its owner hunk's canonical line
- * (`reviewCanonicalHunkLine`) until the gap opens, so it is never dropped (audit B8). Titles,
+ * (`reviewCanonicalHunkLine`) until the gap opens, so it is never dropped (audit B8). A file with
+ * no hunks (`reviewFileTakesNewNotes`) has no line to hang from: its cards stack beneath its header
+ * in one file-level group and offer removal only, since a composer drafts at a hunk. Titles,
  * ages, and line labels are `core/review/noteLabels.ts`.
  *
  * Cards are grouped per anchor line, because Pierre renders one annotation slot per line. A
@@ -19,9 +21,11 @@ import { reviewNoteAge, reviewNoteThreadTitle } from "../../core/review/noteLabe
 import { reviewNoteListOrigin } from "../../core/review/noteList";
 import { selectVisibleThreadedStoredReviewNotes } from "../../core/review/selectors";
 import {
+  reviewFileTakesNewNotes,
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
   reviewNoteVisibleByPolicy,
+  type ReviewNotePlacementKind,
   type ReviewState,
 } from "../../core/review/state";
 import type { ReviewNote, ReviewSide } from "../../core/review/types";
@@ -58,15 +62,21 @@ export interface WebNoteCard {
   location: string;
   /**
    * What the reader may do with it: reply to any stored note, edit an editable reviewer note,
-   * and delete a stored one. Sidecar annotations are part of the changeset and take none.
+   * and delete a stored one. Sidecar annotations are part of the changeset and take none, and a
+   * note on a hunkless file takes delete only.
    */
   actions: ("reply" | "edit" | "delete")[];
   /** Draw the actions disabled, because the session that would apply them has ended. */
   actionsDisabled?: boolean;
 }
 
-/** The cards that hang beside one line of one side. */
+/** The cards that hang beside one line of one side, or beneath a hunkless file's header. */
 export interface WebNoteGroup {
+  /**
+   * `hunk` for cards beside a drawn line; `file` for the one group of a hunkless file, whose side
+   * and line are then its first root's anchor, kept for the card's label rather than a slot.
+   */
+  placement: ReviewNotePlacementKind;
   side: ReviewSide;
   line: number;
   cards: WebNoteCard[];
@@ -87,8 +97,8 @@ function lineDrawn(file: Pick<ReviewDrawnFile, "hunks">, side: ReviewSide, line:
   );
 }
 
-/** Where one root note's cards hang in the rendered file. */
-export function reviewNotePlacement(
+/** Which drawn line one root note's cards hang beside in a file with hunks. */
+export function reviewNoteLinePlacement(
   note: Pick<ReviewNote, "anchor">,
   file: Pick<ReviewDrawnFile, "hunks">,
 ): { side: ReviewSide; line: number } {
@@ -168,6 +178,7 @@ function cardFor(
   stale: boolean,
   depth: number,
   now: number,
+  takesComposer: boolean,
 ): WebNoteCard {
   return {
     id: note.id,
@@ -182,9 +193,11 @@ function cardFor(
     actions:
       origin === "sidecar"
         ? []
-        : note.source === "user" && note.editable
-          ? ["reply", "edit", "delete"]
-          : ["reply", "delete"],
+        : !takesComposer
+          ? ["delete"]
+          : note.source === "user" && note.editable
+            ? ["reply", "edit", "delete"]
+            : ["reply", "delete"],
   };
 }
 
@@ -204,13 +217,18 @@ export function planReviewFileNotes({
   sidecar,
   now = Date.now(),
 }: PlanReviewFileNotesInput): WebNoteGroup[] {
+  // A hunkless file has no line to hang a card beside, so every card stacks beneath its header
+  // in one file-level group, in review order, and offers no composer action.
+  const fileLevel = !reviewFileTakesNewNotes(file);
   const groups = new Map<string, WebNoteGroup>();
   const place = (root: ReviewNote) => {
-    const { side, line } = reviewNotePlacement(root, file);
-    const key = `${side}:${line}`;
+    const { side, line } = fileLevel
+      ? reviewNoteAnchorLine(root)
+      : reviewNoteLinePlacement(root, file);
+    const key = fileLevel ? "file" : `${side}:${line}`;
     let group = groups.get(key);
     if (!group) {
-      group = { side, line, cards: [] };
+      group = { placement: fileLevel ? "file" : "hunk", side, line, cards: [] };
       groups.set(key, group);
     }
     return group;
@@ -220,7 +238,15 @@ export function planReviewFileNotes({
     if (entry.note.fileKey !== file.key) continue;
     if (!reviewNoteVisibleByPolicy(entry.note, state.showAgentNotes)) continue;
     place(entry.note).cards.push(
-      cardFor(entry.note, entry.note.id, "sidecar", entry.resolution === "stale", 0, now),
+      cardFor(
+        entry.note,
+        entry.note.id,
+        "sidecar",
+        entry.resolution === "stale",
+        0,
+        now,
+        !fileLevel,
+      ),
     );
   }
 
@@ -242,6 +268,7 @@ export function planReviewFileNotes({
         resolution === "stale",
         item.visibleDepth,
         now,
+        !fileLevel,
       ),
     );
   }

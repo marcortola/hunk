@@ -537,8 +537,13 @@ export function useTerminalReview({
     const annotatedFileKeys = new Set(
       [...annotations.annotatedFileKeys].filter((fileKey) => visibleFilesByKey.has(fileKey)),
     );
+    // A file-level note has no hunk to be visible in; its file being visible is enough.
     const notes = selectNavigableStoredReviewNotes(state)
-      .filter((item) => visibleFilesByKey.get(item.fileKey)?.has(item.hunkIndex))
+      .filter((item) =>
+        item.placement.kind === "file"
+          ? visibleFilesByKey.has(item.fileKey)
+          : visibleFilesByKey.get(item.fileKey)?.has(item.hunkIndex),
+      )
       .map((item) => ({
         fileKey: item.fileKey,
         hunkIndex: item.hunkIndex,

@@ -57,6 +57,7 @@ import type { NoteComposer } from "../notes/composerStore";
 import {
   markActiveNote,
   renderNoteGroup,
+  resolveNoteCardClick,
   type WebNoteActionHints,
   type WebNoteCardAction,
 } from "../notes/noteCards";
@@ -500,19 +501,11 @@ export function PierreFileView({
   const onClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       const path = event.nativeEvent.composedPath();
-      for (const target of path) {
-        if (!(target instanceof Element)) continue;
-        const action = target.getAttribute("data-note-action") as WebNoteCardAction | null;
-        const card = target.closest("[data-note-id]");
-        if (action && card) {
-          onNoteAction(action, card.getAttribute("data-note-id")!);
-          return;
-        }
-        if (target.closest(".note-composer")) return;
-        if (target.classList.contains("note-card")) {
-          onNoteAction("select", target.getAttribute("data-note-id")!);
-          return;
-        }
+      const noteClick = resolveNoteCardClick(path);
+      if (noteClick?.kind === "composer") return;
+      if (noteClick) {
+        onNoteAction(noteClick.action, noteClick.noteId);
+        return;
       }
       if (window.getSelection()?.isCollapsed === false) return;
       for (const target of path) {

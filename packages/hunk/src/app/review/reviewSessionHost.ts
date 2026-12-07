@@ -63,8 +63,9 @@ import {
 } from "../../core/review/selectors";
 import {
   REVIEW_VIEWPORT_ANCHOR_REVEAL,
+  reviewFileLevelNoteRefusal,
   reviewNoteAnchorLine,
-  reviewNoteOwnerHunkIndex,
+  reviewNotePlacement,
   type ReviewDraftNote,
   type ReviewRevealRequest,
   type ReviewSourceStatus,
@@ -1273,8 +1274,13 @@ export class ReviewSessionHost {
           `Review note ${input.replyTo} is no longer available as a reply parent.`,
         );
       }
+      const placement = reviewNotePlacement(replyParent.note, file.metadata);
+      // A reply drafts at its parent's owner hunk, so a file-level parent takes no reply.
+      if (placement.kind === "file") {
+        throw new Error(reviewFileLevelNoteRefusal(file.path));
+      }
       const target = {
-        hunkIndex: reviewNoteOwnerHunkIndex(replyParent.note),
+        hunkIndex: placement.hunkIndex,
         ...reviewNoteAnchorLine(replyParent.note),
       };
       return {

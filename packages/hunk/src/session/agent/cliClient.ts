@@ -580,6 +580,24 @@ export function formatCommentApplyOutput(
   ].join("\n")}`;
 }
 
+/** Name the hunk a note summary hangs in, or say it hangs beneath a hunkless file's row. */
+function formatSummaryHunk(summary: { hunkIndex?: number; placement?: "file" }) {
+  return summary.placement === "file" || summary.hunkIndex === undefined
+    ? "none (file-level note)"
+    : String(summary.hunkIndex + 1);
+}
+
+/** Name the lines a file-level note keeps its anchor on, since no hunk locates it. */
+function formatFileLevelNoteLines(note: SessionReviewNoteSummary) {
+  if (note.placement !== "file") return "";
+  const side = note.newRange ? "new" : "old";
+  const range = note.newRange ?? note.oldRange;
+  if (!range) return "";
+  return range[0] === range[1]
+    ? `, ${side} line ${range[0]}`
+    : `, ${side} lines ${range[0]}-${range[1]}`;
+}
+
 export function formatCommentListOutput(
   selector: SessionSelectorInput,
   comments: SessionLiveCommentSummary[],
@@ -592,7 +610,7 @@ export function formatCommentListOutput(
     .map((comment) =>
       [
         `${comment.commentId}  ${formatSessionPath(comment.filePath)}:${comment.line} (${comment.side})`,
-        `  hunk: ${comment.hunkIndex + 1}`,
+        `  hunk: ${formatSummaryHunk(comment)}`,
         `  summary: ${comment.summary}`,
         ...(comment.author ? [`  author: ${comment.author}`] : []),
       ].join("\n"),
@@ -620,7 +638,9 @@ export function formatNoteListOutput(
     .map((note) =>
       [
         `${note.noteId}  ${formatSessionPath(note.filePath)} [${note.source}]`,
-        ...(note.hunkIndex !== undefined ? [`  hunk: ${note.hunkIndex + 1}`] : []),
+        ...(note.hunkIndex !== undefined || note.placement === "file"
+          ? [`  hunk: ${formatSummaryHunk(note)}${formatFileLevelNoteLines(note)}`]
+          : []),
         `  body: ${note.body}`,
         ...(note.author ? [`  author: ${note.author}`] : []),
       ].join("\n"),

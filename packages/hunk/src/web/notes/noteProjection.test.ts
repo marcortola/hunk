@@ -7,7 +7,7 @@ import {
   MAX_NOTE_THREAD_DEPTH,
   planReviewFileNotes,
   reviewComposerPlacement,
-  reviewNotePlacement,
+  reviewNoteLinePlacement,
   webNoteAuthor,
 } from "./noteProjection";
 
@@ -43,9 +43,12 @@ function stored(...notes: ReviewNote[]): ReviewStoredNote[] {
   return notes.map((note) => ({ note, resolution: "active" }));
 }
 
-describe("reviewNotePlacement", () => {
+describe("reviewNoteLinePlacement", () => {
   test("hangs a note beside its anchor line when that line is drawn", () => {
-    expect(reviewNotePlacement(createTestNote("a", 12), FILE)).toEqual({ side: "new", line: 12 });
+    expect(reviewNoteLinePlacement(createTestNote("a", 12), FILE)).toEqual({
+      side: "new",
+      line: 12,
+    });
   });
 
   test("falls back to the owner hunk's line when the anchor sits in collapsed context", () => {
@@ -57,7 +60,7 @@ describe("reviewNotePlacement", () => {
         preferred: { side: "new", line: 25 },
       },
     });
-    expect(reviewNotePlacement(note, FILE)).toEqual({ side: "new", line: 40 });
+    expect(reviewNoteLinePlacement(note, FILE)).toEqual({ side: "new", line: 40 });
     // Once the gap is open the line is drawn, and the note moves to it.
     const expanded = {
       key: FILE.key,
@@ -66,7 +69,7 @@ describe("reviewNotePlacement", () => {
         { additionStart: 15, additionCount: 30, deletionStart: 15, deletionCount: 30 },
       ],
     };
-    expect(reviewNotePlacement(note, expanded)).toEqual({ side: "new", line: 25 });
+    expect(reviewNoteLinePlacement(note, expanded)).toEqual({ side: "new", line: 25 });
   });
 });
 
@@ -199,5 +202,32 @@ describe("planReviewFileNotes", () => {
     expect(countVisibleNotesByFile({ ...state, showAgentNotes: true }, sidecar).get(FILE.key)).toBe(
       3,
     );
+  });
+
+  // Intent: a file with no hunks (a mode-only change) still shows every note it keeps, sidecar
+  // first, in one stack beneath its header; no card opens a composer, but each can be removed.
+  test("stacks a hunkless file's notes in one file-level group without composer actions", () => {
+    const sidecar: ReviewSharedNote[] = [
+      { note: createTestNote("side", 41), resolution: "active", origin: "sidecar" },
+    ];
+    const mine = createTestNote("mine", 12, { source: "user", editable: true });
+    const [group, ...rest] = planReviewFileNotes({
+      file: { key: FILE.key, hunks: [] },
+      state: {
+        liveNotes: [{ note: createTestNote("agent", 42), resolution: "stale" }],
+        userNotes: stored(mine),
+        showAgentNotes: true,
+      },
+      sidecar,
+      now: 0,
+    });
+
+    expect(rest).toEqual([]);
+    expect(group).toMatchObject({ placement: "file", side: "new", line: 41 });
+    expect(group!.cards.map((card) => [card.id, card.actions, card.stale])).toEqual([
+      ["side", [], false],
+      ["agent", ["delete"], true],
+      ["mine", ["delete"], false],
+    ]);
   });
 });

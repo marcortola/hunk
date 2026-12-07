@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createPtyHarness,
@@ -559,6 +559,82 @@ describe("PTY notes", () => {
           lineIndexOf(text, "First note-only stop.") - lineIndexOf(text, "● Your note") === 2,
         5_000,
       );
+    } finally {
+      session.close();
+    }
+  });
+
+  // Intent: a note kept on a file whose content change a reload reverted (leaving a mode-only
+  // change) still draws beneath the file's message row and stays a note stop, while hunk
+  // navigation passes over the file that has no hunk to land on.
+  test("a note on a file left with only a mode change stays drawn and navigable", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    mkdirSync(join(configHome, "hunk"), { recursive: true });
+    writeFileSync(
+      join(configHome, "hunk", "config.toml"),
+      '[keybindings]\n"hunk.review.nextNote" = "n"\n"hunk.review.previousNote" = "N"\n',
+    );
+    const textLines = (name: string, value: number) =>
+      Array.from(
+        { length: 30 },
+        (_unused, index) => `export const ${name}${index} = ${value};\n`,
+      ).join("");
+    const fixture = harness.createGitRepoFixture([
+      { path: "alpha.ts", before: textLines("alpha", 1), after: textLines("alpha", 2) },
+      { path: "mode.sh", before: "echo before\n", after: "echo after\n" },
+      { path: "zeta.ts", before: textLines("zeta", 1), after: textLines("zeta", 2) },
+    ]);
+    const modeFile = join(fixture.dir, "mode.sh");
+    chmodSync(modeFile, 0o755);
+    const message = "No textual hunks to render for this file.";
+    const body = "Why is this executable now?";
+    const session = await harness.launchHunk({
+      args: ["diff", "--watch", "--mode", "unified"],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 16,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      await session.waitForText(/View\s+Navigate\s+Agent\s+Help/, { timeout: 15_000 });
+      await session.waitForText(/\+61\s+-61/, { timeout: 15_000 });
+      await harness.pressAndWaitForText(session, ".", /echo after/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
+      await session.type(body);
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => !text.includes("Draft note") && text.includes(body),
+      );
+
+      writeFileSync(modeFile, "echo before\n");
+      const modeOnly = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes(message) && text.includes(body),
+        10_000,
+      );
+      expect(lineIndexOf(modeOnly, body)).toBeGreaterThan(lineIndexOf(modeOnly, message));
+
+      await harness.pressAndWaitForSnapshot(
+        session,
+        "[",
+        (text) => text.includes("alpha0 = 1") && !text.includes(message),
+        5_000,
+      );
+      await harness.pressAndWaitForSnapshot(
+        session,
+        "]",
+        (text) => text.includes("zeta0 = 1") && !text.includes(message),
+        5_000,
+      );
+      await session.type("N");
+      const revealed = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes(message) && text.includes(body),
+        5_000,
+      );
+      expect(lineIndexOf(revealed, body)).toBeGreaterThan(lineIndexOf(revealed, message));
     } finally {
       session.close();
     }

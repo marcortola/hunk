@@ -33,7 +33,14 @@ function testThread(
   root: ReviewNoteListEntry,
   replies: ReviewNoteListEntry[] = [],
 ): ReviewNoteListThread {
-  return { root, replies, fileKey: root.note.fileKey, hunkIndex: 0, line: 13 };
+  return {
+    root,
+    replies,
+    fileKey: root.note.fileKey,
+    placement: { kind: "hunk", hunkIndex: 0 },
+    hunkIndex: 0,
+    line: 13,
+  };
 }
 
 describe("formatReviewNotesMarkdown", () => {

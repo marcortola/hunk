@@ -34,7 +34,6 @@ import {
 import {
   isReviewGapExpanded,
   isReviewNoteWithinClearScope,
-  reviewNoteCurrentOwnerHunkIndex,
   reviewNoteHasDescendants,
   selectActiveStoredReviewNote,
   selectNavigableStoredReviewNotes,
@@ -46,6 +45,9 @@ import {
 } from "./selectors";
 import {
   REVIEW_VIEWPORT_ANCHOR_REVEAL,
+  reviewFileLevelNoteRefusal,
+  reviewFileTakesNewNotes,
+  reviewNotePlacement,
   type ReviewDraftNote,
   type ReviewRevealRequest,
   type ReviewState,
@@ -390,8 +392,15 @@ export function requireReviewFile(state: ReviewState, fileKey: string): ReviewFi
   return file;
 }
 
-/** Require one exact hunk instead of relying on selection clamping. */
+/**
+ * Require one exact hunk instead of relying on selection clamping.
+ *
+ * A file with no hunks takes no new note at all, so its refusal names that instead of an index.
+ */
 function requireHunk(file: ReviewFile, hunkIndex: number) {
+  if (!reviewFileTakesNewNotes(file)) {
+    throw new ReviewIntentPlanningError("hunk-not-found", reviewFileLevelNoteRefusal(file.path));
+  }
   if (!Number.isSafeInteger(hunkIndex) || hunkIndex < 0 || hunkIndex >= file.hunks.length) {
     throw new ReviewIntentPlanningError(
       "hunk-not-found",
@@ -557,8 +566,12 @@ function draftForStoredNote(
   mode: "edit" | "reply",
 ): ReviewDraftNote {
   const file = requireReviewFile(state, entry.note.fileKey);
-  const hunkIndex = reviewNoteCurrentOwnerHunkIndex(entry.note, file);
-  requireHunk(file, hunkIndex);
+  const placement = reviewNotePlacement(entry.note, file);
+  // A file-level note has no hunk to draft at, so it takes no edit or reply composer.
+  if (placement.kind === "file") {
+    throw new ReviewIntentPlanningError("hunk-not-found", reviewFileLevelNoteRefusal(file.path));
+  }
+  const hunkIndex = placement.hunkIndex;
   const anchor = entry.note.anchor;
   const target = anchor.preferred ?? { side: "new" as const, line: 1 };
   const oldRangeIsMultiline =

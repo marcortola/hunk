@@ -19,6 +19,7 @@ import {
   REVIEW_EVENT_CONSUMERS,
   REVIEW_GEOMETRY_CONSUMERS,
   REVIEW_NAVIGATION_CONSUMERS,
+  REVIEW_NOTE_PLACEMENT_CONSUMERS,
   REVIEW_ORDERING_CONSUMERS,
   REVIEW_OVERVIEW_CONSUMERS,
   REVIEW_SHARED_STATE_CONSUMERS,
@@ -29,6 +30,7 @@ import { REVIEW_EVENT_FIXTURES } from "./eventFixtures";
 import { REVIEW_GEOMETRY_FIXTURES } from "./geometryFixtures";
 import { REVIEW_NAVIGATION_FIXTURES } from "./navigationFixtures";
 import { REVIEW_NOTE_BODY_FIXTURES } from "./noteBodies";
+import { REVIEW_NOTE_PLACEMENT_FIXTURES } from "./notePlacementFixtures";
 import { REVIEW_NOTE_SIZE_FIXTURES } from "./noteSize";
 import { REVIEW_OVERVIEW_FIXTURES } from "./overviewFixtures";
 import { REVIEW_SHARED_STATE_FIXTURES } from "./sharedStateFixtures";
@@ -107,6 +109,12 @@ describe("review conformance corpus", () => {
       "producer action handler",
       "browser review HTTP surface",
     ]);
+    expect(REVIEW_NOTE_PLACEMENT_CONSUMERS.map((consumer) => consumer.name)).toEqual([
+      "core note list",
+      "terminal render plan",
+      "browser note projection",
+      "session snapshot",
+    ]);
   });
 
   test("carries an adversarial fixture for every finding it claims to repay", () => {
@@ -129,6 +137,16 @@ describe("review conformance corpus", () => {
 for (const consumer of REVIEW_OVERVIEW_CONSUMERS) {
   describe(`review overview conformance: ${consumer.name}`, () => {
     for (const fixture of REVIEW_OVERVIEW_FIXTURES) {
+      test(`${fixture.id} (${fixture.findings.join(", ")})`, () => {
+        expect(consumer.project(fixture)).toEqual(fixture.expected);
+      });
+    }
+  });
+}
+
+for (const consumer of REVIEW_NOTE_PLACEMENT_CONSUMERS) {
+  describe(`review note placement conformance: ${consumer.name}`, () => {
+    for (const fixture of REVIEW_NOTE_PLACEMENT_FIXTURES) {
       test(`${fixture.id} (${fixture.findings.join(", ")})`, () => {
         expect(consumer.project(fixture)).toEqual(fixture.expected);
       });

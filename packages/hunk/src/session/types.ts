@@ -192,7 +192,10 @@ export interface SessionLiveCommentSummary {
   commentId: string;
   parentId?: string;
   filePath: string;
-  hunkIndex: number;
+  /** The owner hunk, absent for a file-level note on a file with no hunks. */
+  hunkIndex?: number;
+  /** Present only for a file-level note, which hangs beneath its hunkless file's row. */
+  placement?: "file";
   side: DiffSide;
   line: number;
   summary: string;
@@ -207,6 +210,8 @@ export interface SessionReviewNoteSummary {
   source: ReviewNoteSource;
   filePath: string;
   hunkIndex?: number;
+  /** Present only for a file-level note, which hangs beneath its hunkless file's row. */
+  placement?: "file";
   oldRange?: [number, number];
   newRange?: [number, number];
   body: string;

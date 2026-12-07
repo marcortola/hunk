@@ -1,5 +1,5 @@
 import { reviewExpansionSide } from "../../core/review/expansion";
-import { reviewNoteOwnerHunkIndex } from "../../core/review/state";
+import { reviewFileTakesNewNotes, reviewNoteOwnerHunkIndex } from "../../core/review/state";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import type { DiffFile } from "../../core/changeset/model";
@@ -14,10 +14,17 @@ import {
   type HighlightedDiffCode,
   type RenderSpan,
 } from "./diffRows";
-import { buildReviewRenderPlan, type PlannedReviewRow } from "./reviewRenderPlan";
+import {
+  buildFileLevelNoteRows,
+  buildReviewRenderPlan,
+  type PlannedReviewRow,
+} from "./reviewRenderPlan";
 
 const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_VISIBLE_AGENT_NOTES: VisibleAgentNote[] = [];
+
+/** Rows the message a hunkless file shows in place of diff rows occupies, above any notes. */
+export const HUNKLESS_FILE_MESSAGE_HEIGHT = 1;
 
 export interface DiffSectionRowPlan {
   lineNumberDigits: number;
@@ -73,6 +80,15 @@ export function buildDiffSectionRowPlan({
     return {
       lineNumberDigits: 1,
       plannedRows: [],
+    };
+  }
+
+  // A hunkless file draws only its message row, which the body renders, and the file-level
+  // notes beneath it. A scope never reaches such a file, so no scope filter applies here.
+  if (!reviewFileTakesNewNotes(file.metadata)) {
+    return {
+      lineNumberDigits: String(findMaxLineNumber(file)).length,
+      plannedRows: buildFileLevelNoteRows({ fileId: file.id, visibleAgentNotes }),
     };
   }
 

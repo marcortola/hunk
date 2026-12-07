@@ -91,7 +91,14 @@ function noteCard(page: Page, summary: string) {
 }
 
 test("renders sidecar notes, STML markup, and the session title", async ({ page }) => {
-  await openTestReview(page, { args: ["--experimental"], context: MAIN_CONTEXT });
+  // A pure rename has no hunks, so its note hangs beneath the file's header.
+  await openTestReview(page, {
+    args: ["--experimental"],
+    context: {
+      ...MAIN_CONTEXT,
+      "assets/logo.svg": { annotations: [{ newRange: [1, 1], summary: "Renamed only." }] },
+    },
+  });
 
   const plain = noteCard(page, "Threshold raised from 5 to 10.");
   await expect(plain).toBeVisible();
@@ -103,6 +110,11 @@ test("renders sidecar notes, STML markup, and the session title", async ({ page 
   await expect(page.locator(".note-card .stml-badge")).toHaveText("OK");
   await expect(page.locator(".note-card .stml-box-title")).toHaveText("Check");
   await expect(page.locator(".review-title")).toHaveText("review-repo staged changes");
+
+  const renamed = page.locator('section[aria-label="assets/logo.svg"]');
+  await renamed.scrollIntoViewIfNeeded();
+  await expect(renamed.locator(".file-level-notes .note-card")).toHaveCount(1);
+  await expect(noteCard(page, "Renamed only.")).toBeVisible();
 
   await page.getByRole("radio", { name: "Flat" }).click();
   await expect(

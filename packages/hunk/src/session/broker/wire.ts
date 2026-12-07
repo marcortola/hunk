@@ -231,6 +231,26 @@ function parseOptionalNoteText(value: unknown) {
     : parseBrokerString(value, { maxBytes: MAX_REVIEW_NOTE_BYTES });
 }
 
+/**
+ * Parse where one note summary hangs: an owner `hunkIndex`, or `placement: "file"` for a
+ * file-level note on a hunkless file, never both. A live comment always names one; a review
+ * note summary may name neither (a sidecar annotation on a file with hunks).
+ */
+function parseNotePlacementFields(
+  record: Record<string, unknown>,
+  options: { required: boolean },
+): { hunkIndex?: number; placement?: "file" } | null {
+  if (record.placement !== undefined) {
+    return record.placement === "file" && record.hunkIndex === undefined
+      ? { placement: "file" }
+      : null;
+  }
+  if (record.hunkIndex === undefined) return options.required ? null : {};
+
+  const hunkIndex = brokerWireParsers.parseNonNegativeInt(record.hunkIndex);
+  return hunkIndex === null ? null : { hunkIndex };
+}
+
 /** Parse one live comment summary from the app-owned snapshot payload. */
 function parseSessionLiveCommentSummary(
   value: unknown,
@@ -241,13 +261,13 @@ function parseSessionLiveCommentSummary(
     context,
     parser,
     value,
-    ["commentId", "filePath", "hunkIndex", "summary", "createdAt", "line", "side"],
-    ["parentId", "rationale", "author"],
+    ["commentId", "filePath", "summary", "createdAt", "line", "side"],
+    ["parentId", "hunkIndex", "placement", "rationale", "author"],
   );
 
   const commentId = brokerWireParsers.parseRequiredString(record.commentId);
   const filePath = brokerWireParsers.parseRequiredString(record.filePath);
-  const hunkIndex = brokerWireParsers.parseNonNegativeInt(record.hunkIndex);
+  const placement = parseNotePlacementFields(record, { required: true });
   const summary = parseNoteText(record.summary);
   const createdAt = brokerWireParsers.parseRequiredString(record.createdAt);
   const line = brokerWireParsers.parsePositiveInt(record.line);
@@ -255,7 +275,7 @@ function parseSessionLiveCommentSummary(
   if (
     commentId === null ||
     filePath === null ||
-    hunkIndex === null ||
+    placement === null ||
     summary === null ||
     createdAt === null ||
     line === null ||
@@ -268,7 +288,7 @@ function parseSessionLiveCommentSummary(
     commentId,
     parentId: brokerWireParsers.parseOptionalString(record.parentId),
     filePath,
-    hunkIndex,
+    ...placement,
     side,
     line,
     summary,
@@ -289,7 +309,17 @@ function parseSessionReviewNoteSummary(
     parser,
     value,
     ["noteId", "source", "filePath", "body", "createdAt"],
-    ["parentId", "hunkIndex", "oldRange", "newRange", "title", "author", "updatedAt", "editable"],
+    [
+      "parentId",
+      "hunkIndex",
+      "placement",
+      "oldRange",
+      "newRange",
+      "title",
+      "author",
+      "updatedAt",
+      "editable",
+    ],
   );
 
   const noteId = brokerWireParsers.parseRequiredString(record.noteId);
@@ -310,11 +340,8 @@ function parseSessionReviewNoteSummary(
     return reject(context, parser);
   }
 
-  const hunkIndex =
-    record.hunkIndex === undefined
-      ? undefined
-      : brokerWireParsers.parseNonNegativeInt(record.hunkIndex);
-  if (record.hunkIndex !== undefined && hunkIndex === null) return reject(context, parser);
+  const placement = parseNotePlacementFields(record, { required: false });
+  if (placement === null) return reject(context, parser);
   if (record.editable !== undefined && typeof record.editable !== "boolean") {
     return reject(context, parser);
   }
@@ -324,7 +351,8 @@ function parseSessionReviewNoteSummary(
     parentId: brokerWireParsers.parseOptionalString(record.parentId),
     source,
     filePath,
-    hunkIndex: hunkIndex ?? undefined,
+    hunkIndex: placement.hunkIndex,
+    ...(placement.placement ? { placement: placement.placement } : {}),
     oldRange: parseOptionalRange(record.oldRange),
     newRange: parseOptionalRange(record.newRange),
     body,

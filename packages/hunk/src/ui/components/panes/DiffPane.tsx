@@ -28,8 +28,10 @@ import type { AgentAnnotation } from "../../../extension-api/types";
 import { reviewNoteSource } from "../../../core/review/annotations";
 import { resolveReviewRevealNoteId } from "../../../core/review/selectors";
 import {
+  reviewFileTakesNewNotes,
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
+  reviewNotePlacement,
   reviewNoteVisibleByPolicy,
 } from "../../../core/review/state";
 import type { FileSourceStatus } from "../../diff/expandCollapsedRows";
@@ -129,7 +131,12 @@ type StartUserNoteAtHunk = {
   bivarianceHack(fileId: string, hunkIndex: number, target?: ReviewNoteTarget): void;
 }["bivarianceHack"];
 
-/** Grant saved-note card actions from semantic ownership rather than presentation labels. */
+/**
+ * Grant saved-note card actions from semantic ownership rather than presentation labels.
+ *
+ * A file-level note on a hunkless file offers removal only: edit and reply open a composer,
+ * which drafts at a hunk the file does not have.
+ */
 export function storedReviewNoteActions({
   editable,
   hasReplies,
@@ -139,6 +146,7 @@ export function storedReviewNoteActions({
   onRemoveUserNote,
   onReplyToNote,
   source,
+  takesComposer = true,
 }: {
   editable: boolean;
   hasReplies: boolean;
@@ -148,12 +156,14 @@ export function storedReviewNoteActions({
   onRemoveUserNote?: (noteId: string) => void;
   onReplyToNote?: (noteId: string, options?: { preserveViewport?: boolean }) => void;
   source: "agent" | "ai" | "user";
+  /** Whether the note's file can open a composer (`reviewFileTakesNewNotes`). */
+  takesComposer?: boolean;
 }): VisibleAgentNote["actions"] {
   const actions: NonNullable<VisibleAgentNote["actions"]> = {};
-  if (source === "user" && editable && onEditUserNote) {
+  if (source === "user" && editable && takesComposer && onEditUserNote) {
     actions.onEdit = () => onEditUserNote(noteId, { preserveViewport: true });
   }
-  if (onReplyToNote) {
+  if (takesComposer && onReplyToNote) {
     actions.onReply = () => onReplyToNote(noteId, { preserveViewport: true });
   }
   if (!hasReplies) {
@@ -662,6 +672,7 @@ export function DiffPane({
                 onRemoveUserNote,
                 onReplyToNote,
                 source,
+                takesComposer: reviewFileTakesNewNotes(file.metadata),
               })
             : undefined;
 
@@ -1880,17 +1891,19 @@ export function DiffPane({
    *
    * The candidates are this pane's own — sidecar annotations, agent comments, the
    * reviewer's notes, and the open draft, each hanging from the hunk its resolved anchor
-   * names — while which of them wins is the one rule every review surface answers with.
+   * names, or beneath a hunkless file's row — while which of them wins is the one rule every
+   * review surface answers with.
    */
   const revealNoteId = useMemo(() => {
-    if (!scrollToNote || !selectedFileId) {
+    if (!scrollToNote || !selectedFile) {
       return null;
     }
 
-    const notes = allAgentNotesByFile.get(selectedFileId);
+    const notes = allAgentNotesByFile.get(selectedFile.id);
     return notes
       ? (resolveReviewRevealNoteId(
           notes.flatMap((note) =>
+            reviewNotePlacement(note, selectedFile.metadata).kind === "file" ||
             reviewNoteOwnerHunkIndex(note) === selectedHunkIndex
               ? [
                   {
@@ -1904,11 +1917,19 @@ export function DiffPane({
           ),
         ) ?? null)
       : null;
-  }, [allAgentNotesByFile, scrollToNote, selectedFileId, selectedHunkIndex]);
+  }, [allAgentNotesByFile, scrollToNote, selectedFile, selectedHunkIndex]);
 
   /** Absolute scroll offset and height of the note that reveal aims at, once it is measured. */
   const selectedNoteBounds = useMemo(() => {
-    if (!revealNoteId || !selectedEstimatedHunkBounds || selectedFileIndex < 0) {
+    if (!revealNoteId || !selectedFile || selectedFileIndex < 0) {
+      return null;
+    }
+
+    // A hunkless file has no hunk bounds; its file-level notes hang beneath the file's row.
+    const sectionTop = reviewFileTakesNewNotes(selectedFile.metadata)
+      ? selectedEstimatedHunkBounds?.sectionTop
+      : fileSectionLayouts[selectedFileIndex]?.sectionTop;
+    if (sectionTop === undefined) {
       return null;
     }
 
@@ -1920,10 +1941,17 @@ export function DiffPane({
     }
 
     return {
-      top: selectedEstimatedHunkBounds.sectionTop + noteRow.top,
+      top: sectionTop + noteRow.top,
       height: noteRow.height,
     };
-  }, [revealNoteId, sectionGeometry, selectedEstimatedHunkBounds, selectedFileIndex]);
+  }, [
+    fileSectionLayouts,
+    revealNoteId,
+    sectionGeometry,
+    selectedEstimatedHunkBounds,
+    selectedFile,
+    selectedFileIndex,
+  ]);
   const selectedEstimatedHunkTop = selectedEstimatedHunkBounds?.top ?? null;
   const selectedEstimatedHunkHeight = selectedEstimatedHunkBounds?.height ?? null;
   const selectedEstimatedHunkStartRowId = selectedEstimatedHunkBounds?.startRowId ?? null;

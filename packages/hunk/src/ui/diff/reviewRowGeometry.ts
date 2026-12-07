@@ -31,14 +31,20 @@ export interface PlannedHunkBounds extends VerticalBounds {
 /** Aggregate geometry for one file section measured from planned review rows. */
 export type PlannedSectionGeometry = SectionGeometry<PlannedHunkBounds>;
 
-/** Return whether this planned row should count toward a hunk's own visible extent. */
-export function plannedReviewRowContributesToHunkBounds(row: PlannedReviewRow) {
+/**
+ * Return whether this planned row should count toward a hunk's own visible extent.
+ *
+ * A file-level note on a hunkless file belongs to no hunk, so it widens no hunk's bounds.
+ */
+export function plannedReviewRowContributesToHunkBounds(
+  row: PlannedReviewRow,
+): row is Exclude<PlannedReviewRow, { kind: "hunk-gap" }> & { hunkIndex: number } {
   if (row.kind === "hunk-gap") {
     return false;
   }
 
-  if (row.kind !== "diff-row") {
-    return true;
+  if (row.kind === "inline-note") {
+    return row.hunkIndex !== undefined;
   }
 
   // Collapsed gap rows sit outside hunk bodies, so they affect total section height but not a

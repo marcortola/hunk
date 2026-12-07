@@ -32,6 +32,13 @@ import {
 import type { ReviewSharedStateConsumer } from "./sharedStateFixtures";
 import { browserOverviewConsumer, coreOverviewConsumer } from "./consumers/overview";
 import type { ReviewOverviewConsumer } from "./overviewFixtures";
+import {
+  browserNotePlacementConsumer,
+  coreNotePlacementConsumer,
+  sessionSnapshotNotePlacementConsumer,
+  terminalNotePlacementConsumer,
+} from "./consumers/notePlacement";
+import type { ReviewNotePlacementConsumer } from "./notePlacementFixtures";
 import { reviewSessionHostNavigationConsumer } from "./consumers/reviewSessionHost";
 import { reviewWireConsumer } from "./consumers/reviewWire";
 import { terminalReviewNavigationConsumer } from "./consumers/terminalReview";
@@ -137,4 +144,16 @@ export const REVIEW_ACTOR_POLICY_CONSUMERS: readonly ReviewActorPolicyConsumer[]
 export const REVIEW_OVERVIEW_CONSUMERS: readonly ReviewOverviewConsumer[] = [
   coreOverviewConsumer,
   browserOverviewConsumer,
+];
+
+/**
+ * Consumers of note placement: the core note list, the terminal's render plan, the browser's
+ * card groups, and the session snapshot agents read. Each says which hunk every note hangs
+ * beneath, or that it hangs beneath a hunkless file's row.
+ */
+export const REVIEW_NOTE_PLACEMENT_CONSUMERS: readonly ReviewNotePlacementConsumer[] = [
+  coreNotePlacementConsumer,
+  terminalNotePlacementConsumer,
+  browserNotePlacementConsumer,
+  sessionSnapshotNotePlacementConsumer,
 ];

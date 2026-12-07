@@ -243,3 +243,29 @@ export function renderNoteGroup(
   markActiveNote(stack, options.activeNoteId);
   return stack;
 }
+
+/** What one click inside drawn note cards asks for. */
+export type WebNoteCardClick =
+  | { kind: "action"; action: WebNoteCardAction | "select"; noteId: string }
+  | { kind: "composer" };
+
+/**
+ * Resolve a click's composed path to the note card it hit: a card button's action, the card
+ * itself (`select`), or a composer, which handles its own clicks. Returns undefined for a click
+ * that hit no card, so the caller's own handling (hunk selection) applies.
+ */
+export function resolveNoteCardClick(path: readonly EventTarget[]): WebNoteCardClick | undefined {
+  for (const target of path) {
+    if (!(target instanceof Element)) continue;
+    const action = target.getAttribute("data-note-action") as WebNoteCardAction | null;
+    const card = target.closest("[data-note-id]");
+    if (action && card) {
+      return { kind: "action", action, noteId: card.getAttribute("data-note-id")! };
+    }
+    if (target.closest(".note-composer")) return { kind: "composer" };
+    if (target.classList.contains("note-card")) {
+      return { kind: "action", action: "select", noteId: target.getAttribute("data-note-id")! };
+    }
+  }
+  return undefined;
+}
