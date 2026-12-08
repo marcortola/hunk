@@ -32,7 +32,6 @@ import type {
   ConformanceNotePlacement,
   ReviewNotePlacementConsumer,
   ReviewNotePlacementFixture,
-  ReviewNotePlacementProjection,
 } from "../notePlacementFixtures";
 
 const THEME = resolveTheme("github-dark-default", null);
@@ -48,17 +47,6 @@ function actedHost(fixture: ReviewNotePlacementFixture) {
   return host;
 }
 
-/**
- * Report one consumer's placements in the order the surface itself lists or draws them, so a
- * surface that walks a file's notes in another order disagrees as plainly as one that misplaces
- * a note.
- */
-function inSurfaceOrder(
-  notes: ReviewNotePlacementProjection["notes"],
-): ReviewNotePlacementProjection {
-  return { notes };
-}
-
 export const coreNotePlacementConsumer: ReviewNotePlacementConsumer = {
   name: "core note list",
   phase: "ignore-whitespace phase 8",
@@ -72,8 +60,8 @@ export const coreNotePlacementConsumer: ReviewNotePlacementConsumer = {
       ),
     });
     const sidecar = shared.notes.filter((entry) => entry.origin === "sidecar");
-    return inSurfaceOrder(
-      selectReviewNoteList(host.getSnapshot(), sidecar).flatMap((file) =>
+    return {
+      notes: selectReviewNoteList(host.getSnapshot(), sidecar).flatMap((file) =>
         file.threads.flatMap((thread) => {
           const placement: ConformanceNotePlacement =
             thread.placement.kind === "file" ? "file" : thread.placement.hunkIndex;
@@ -84,7 +72,7 @@ export const coreNotePlacementConsumer: ReviewNotePlacementConsumer = {
           }));
         }),
       ),
-    );
+    };
   },
 };
 
@@ -112,8 +100,8 @@ export const terminalNotePlacementConsumer: ReviewNotePlacementConsumer = {
       filterQuery: "",
     });
 
-    return inSurfaceOrder(
-      allFiles.flatMap((file, fileIndex) => {
+    return {
+      notes: allFiles.flatMap((file, fileIndex) => {
         // Each annotation resolves its anchor once, as the diff pane does before planning rows.
         const visibleAgentNotes = (file.agent?.annotations ?? [])
           .filter((annotation) =>
@@ -142,7 +130,7 @@ export const terminalNotePlacementConsumer: ReviewNotePlacementConsumer = {
             : [],
         );
       }),
-    );
+    };
   },
 };
 
@@ -162,8 +150,8 @@ export const browserNotePlacementConsumer: ReviewNotePlacementConsumer = {
     const sidecar = shared.notes.filter((entry) => entry.origin === "sidecar");
 
     // The page reads each file's hunks from the review document it fetched, as `FileSection` does.
-    return inSurfaceOrder(
-      host.getDocument().files.flatMap((file, fileIndex) =>
+    return {
+      notes: host.getDocument().files.flatMap((file, fileIndex) =>
         planReviewFileNotes({
           file: { key: file.key, hunks: file.hunks },
           state: { liveNotes, userNotes, showAgentNotes: shared.showAgentNotes },
@@ -185,7 +173,7 @@ export const browserNotePlacementConsumer: ReviewNotePlacementConsumer = {
           })),
         ),
       ),
-    );
+    };
   },
 };
 
@@ -195,13 +183,13 @@ export const sessionSnapshotNotePlacementConsumer: ReviewNotePlacementConsumer =
   project(fixture) {
     const host = actedHost(fixture);
     const paths = host.getFiles().map((file) => file.path);
-    return inSurfaceOrder(
-      host.getReviewNoteSummaries().map((note) => ({
+    return {
+      notes: host.getReviewNoteSummaries().map((note) => ({
         id: note.noteId,
         file: paths.indexOf(note.filePath),
         // A sidecar summary on a file with hunks names no hunk; the fixtures give each one.
         placement: note.placement ?? note.hunkIndex ?? -1,
       })),
-    );
+    };
   },
 };
