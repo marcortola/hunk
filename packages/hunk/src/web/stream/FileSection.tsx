@@ -67,8 +67,12 @@ export const STREAM_HEADER_HEIGHT_PX = 34;
 /** Height of a collapsed file's body, in CSS pixels: the header stands alone. */
 export const COLLAPSED_BODY_HEIGHT_PX = 0;
 
-/** Estimated height of one file-level note card before it is measured: header, text, padding. */
-const FILE_LEVEL_NOTE_ESTIMATE_PX = 3 * STREAM_ROW_HEIGHT_PX;
+/**
+ * Estimated height of one file-level note card before it is measured, with its share of the
+ * stack's gap and padding: at 1280 px a summary-only card takes about 70 px and one with a
+ * short rationale 95 to 115 px.
+ */
+const FILE_LEVEL_NOTE_ESTIMATE_PX = 4.5 * STREAM_ROW_HEIGHT_PX;
 
 /** What the viewed and collapse controls in a file header do; stable for the page's lifetime. */
 export interface ReviewViewedControls {
@@ -161,6 +165,48 @@ export function fileHasBody(plan: ReviewFileRenderPlan | undefined, fileLevelNot
 /** How many note cards a file stacks beneath its header as its file-level group. */
 function fileLevelNoteCount(groups: readonly WebNoteGroup[]) {
   return groups.find((group) => group.placement === "file")?.cards.length ?? 0;
+}
+
+/** The page's notes a file section draws from. */
+export interface FileSectionNotes {
+  liveNotes: readonly ReviewStoredNote[];
+  userNotes: readonly ReviewStoredNote[];
+  showAgentNotes: boolean;
+  sidecarNotes: readonly ReviewSharedNote[];
+}
+
+/**
+ * Plan one loaded file's note groups as its section draws them. Notes hang from lines as drawn,
+ * so expanded context counts; the plan's metadata is that. A hunkless file draws nothing, so its
+ * notes form one file-level group beneath its header.
+ */
+export function planFileSectionNotes(
+  fileKey: string,
+  plan: ReviewFileRenderPlan,
+  notes: FileSectionNotes,
+): WebNoteGroup[] {
+  return planReviewFileNotes({
+    file: { key: fileKey, hunks: plan.metadata?.hunks ?? plan.file.hunks },
+    state: {
+      liveNotes: notes.liveNotes as ReviewStoredNote[],
+      userNotes: notes.userNotes as ReviewStoredNote[],
+      showAgentNotes: notes.showAgentNotes,
+    },
+    sidecar: notes.sidecarNotes,
+  });
+}
+
+/**
+ * How many note cards a file's section stacks beneath its header, for the stream's height
+ * estimates. A file with hunks hangs every note at a line, so only a hunkless file is planned.
+ */
+export function fileSectionFileLevelNoteCount(
+  fileKey: string,
+  plan: ReviewFileRenderPlan | undefined,
+  notes: FileSectionNotes,
+) {
+  if (!plan || (plan.metadata?.hunks ?? plan.file.hunks).length > 0) return 0;
+  return fileLevelNoteCount(planFileSectionNotes(fileKey, plan, notes));
 }
 
 /** The copy-path button, which shows the copy's result briefly the way the toolbar's does. */
@@ -393,18 +439,13 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
   const expandedGaps = plan?.gaps.filter((gap) => gap.state !== "collapsed").length ?? 0;
   const { liveNotes, userNotes, showAgentNotes, sidecarNotes } = props;
   const sessionEnded = useContext(SessionEndedContext);
-  // Notes hang from lines as drawn, so expanded context counts; the plan's metadata is that. A
-  // hunkless file draws nothing, so its notes form one file-level group beneath its header.
   const noteGroups = useMemo(() => {
     if (!plan) return [];
-    const groups = planReviewFileNotes({
-      file: { key: fileKey, hunks: plan.metadata?.hunks ?? plan.file.hunks },
-      state: {
-        liveNotes: liveNotes as ReviewStoredNote[],
-        userNotes: userNotes as ReviewStoredNote[],
-        showAgentNotes,
-      },
-      sidecar: sidecarNotes,
+    const groups = planFileSectionNotes(fileKey, plan, {
+      liveNotes,
+      userNotes,
+      showAgentNotes,
+      sidecarNotes,
     });
     if (!sessionEnded) return groups;
     return groups.map((group) => ({
