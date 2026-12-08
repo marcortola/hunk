@@ -413,7 +413,7 @@ describe("note selectors", () => {
       "alpha.ts has no diff hunks, so its notes cannot be edited; you can still delete them.",
     );
     expect(selectActiveFileLevelNoteRefusal(state, "reply")).toBe(
-      "alpha.ts has no diff hunks, so its notes take no replies; you can still delete them.",
+      "alpha.ts has no diff hunks, so you cannot reply to its notes; you can still delete them.",
     );
     expect(selectActiveFileLevelNoteRefusal(state, "edit")).toBeUndefined();
   });

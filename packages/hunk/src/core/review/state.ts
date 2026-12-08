@@ -136,7 +136,7 @@ export function reviewFileLevelNoteRefusal(path: string, kind: ReviewFileLevelNo
     case "edit":
       return `${path} has no diff hunks, so its notes cannot be edited; you can still delete them.`;
     case "reply":
-      return `${path} has no diff hunks, so its notes take no replies; you can still delete them.`;
+      return `${path} has no diff hunks, so you cannot reply to its notes; you can still delete them.`;
   }
 }
 

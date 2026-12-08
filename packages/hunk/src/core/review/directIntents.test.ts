@@ -126,7 +126,7 @@ describe("notes/add-user", () => {
       ],
       [
         { type: "notes/add-user", fileKey: "alpha", hunkIndex: 0, parentId: "live:1", body: "re" },
-        `${path} has no diff hunks, so its notes take no replies; you can still delete them.`,
+        `${path} has no diff hunks, so you cannot reply to its notes; you can still delete them.`,
       ],
     ] as const;
     for (const [intent, message] of refusals) {
