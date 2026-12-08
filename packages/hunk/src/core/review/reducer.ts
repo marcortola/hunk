@@ -11,8 +11,8 @@ import { reviewLineCoveredByHunks, reviewRangeTargetCoverageIssue } from "./geom
 import { clamp, REVIEW_FILE_JUMP_HUNK_INDEX } from "./navigation";
 import {
   isReviewNoteWithinClearScope,
+  reconcileReviewExpansionForBasisChange,
   remapReviewSelectionForBasisChange,
-  reviewFileKeysWithRetiredExpansion,
   reviewFileKeysWithRetiredSource,
   reviewSelectionMemoAfterSelect,
   selectReviewFileByKey,
@@ -216,8 +216,12 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
         state,
         action.document,
       );
-      const retiredExpansion = reviewFileKeysWithRetiredExpansion(state.document, action.document);
-      const expandedGaps = state.expandedGaps.filter((gap) => !retiredExpansion.has(gap.fileKey));
+      // Gaps close with the diff that laid them out, and reopen when a basis round trip brings
+      // that exact diff back.
+      const { expandedGaps, expansionMemo } = reconcileReviewExpansionForBasisChange(
+        state,
+        action.document,
+      );
       // Loaded text is a cache of what a reader returned, not a fact of the diff: it
       // survives a reload only when the file's reader attested its snapshot. Unattested
       // text is dropped so an open gap refetches instead of rendering lines the source
@@ -264,7 +268,11 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       };
       const liveNotes = reconcileNotes(state.liveNotes);
       const userNotes = reconcileNotes(state.userNotes);
-      const { selectionMemo: _previousMemo, ...rest } = state;
+      const {
+        selectionMemo: _previousMemo,
+        expansionMemo: _previousExpansionMemo,
+        ...rest
+      } = state;
       return {
         ...rest,
         document: action.document,
@@ -272,6 +280,7 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
         ...(selectionMemo ? { selectionMemo } : {}),
         draftNote,
         expandedGaps,
+        ...(expansionMemo ? { expansionMemo } : {}),
         sourceStatusByFileKey,
         liveNotes,
         userNotes,

@@ -23,7 +23,10 @@ import {
   useState,
 } from "react";
 import type { UserNoteLineTarget } from "../../core/liveComments";
-import type { ReviewSelectionChangedOutcome } from "../../core/review/intents";
+import {
+  isBlankReviewNoteBody,
+  type ReviewSelectionChangedOutcome,
+} from "../../core/review/intents";
 import { projectReviewDocument } from "../../core/review/document";
 import { reviewHunkIndexForLine } from "../../core/review/geometry";
 import {
@@ -37,6 +40,7 @@ import {
   selectExpandedGapIdsByFileKey,
   selectNavigableStoredReviewNotes,
   selectNormalizedSelection,
+  selectReviewFileByKey,
   selectThreadedStoredReviewNotes,
   selectVisibleThreadedStoredReviewNotes,
 } from "../../core/review/selectors";
@@ -303,6 +307,7 @@ export function useTerminalReview({
   presentationScope = null,
   sourceLabel = "",
   stmlEnabled = false,
+  onDraftDiscardedByReload,
 }: {
   files: DiffFile[];
   /** Note-layer visibility the launch configuration resolved for this review. */
@@ -333,6 +338,11 @@ export function useTerminalReview({
    * daemon commands arrive asynchronously, so reads always see fresh state.
    */
   noteGeometry?: { current: AgentNoteGeometrySnapshot | null };
+  /**
+   * Report a reload that discarded an open draft holding text, naming its file's path. Only a
+   * real edit of that file discards a draft; a basis-only reload carries it.
+   */
+  onDraftDiscardedByReload?: (filePath: string) => void;
 }): TerminalReview {
   const document = useMemo(
     () => projectReviewDocument(files, { sourceLabel }),
@@ -350,6 +360,8 @@ export function useTerminalReview({
   );
   const store = host.store;
   const lineCursorBeforeExpandRef = useRef(new Map<string, LineCursor>());
+  const onDraftDiscardedByReloadRef = useRef(onDraftDiscardedByReload);
+  onDraftDiscardedByReloadRef.current = onDraftDiscardedByReload;
 
   useLayoutEffect(() => {
     host.setStmlEnabled(stmlEnabled);
@@ -358,8 +370,10 @@ export function useTerminalReview({
   // Adopt a replacement file list in the same commit that renders it, so a soft reload
   // never paints new files against state the previous patch produced. The host and its
   // store retire content-derived state; the work here is the cursor bookkeeping only this
-  // renderer knows about.
+  // renderer knows about, and telling the reviewer when the reload threw away typed text.
   useLayoutEffect(() => {
+    const before = store.getSnapshot();
+    const draftBefore = before.draftNote;
     for (const fileKey of host.replaceFiles(files, { sourceLabel, document })) {
       for (const restorePointKey of lineCursorBeforeExpandRef.current.keys()) {
         if (restorePointKey.startsWith(`${fileKey}:`)) {
@@ -367,7 +381,16 @@ export function useTerminalReview({
         }
       }
     }
-  }, [document, files, host, sourceLabel]);
+
+    if (
+      draftBefore &&
+      store.getSnapshot().draftNote?.id !== draftBefore.id &&
+      !isBlankReviewNoteBody(draftBefore.body)
+    ) {
+      const filePath = selectReviewFileByKey(before, draftBefore.fileKey)?.path;
+      if (filePath !== undefined) onDraftDiscardedByReloadRef.current?.(filePath);
+    }
+  }, [document, files, host, sourceLabel, store]);
 
   const agentLineHighlightsByFileId = useAgentLineHighlights(host);
   const sharedStateRevision = useSharedStateRevision(host);

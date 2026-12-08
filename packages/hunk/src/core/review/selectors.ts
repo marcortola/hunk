@@ -24,6 +24,8 @@ import {
   reviewNoteOwnerHunkIndex,
   reviewNotePlacement,
   reviewNoteVisibleByPolicy,
+  type ReviewExpandedGapState,
+  type ReviewExpansionMemo,
   type ReviewNotePlacement,
   type ReviewSelectionMemo,
   type ReviewSemanticSelection,
@@ -120,6 +122,66 @@ export function reviewFileKeysWithRetiredExpansion(
       replacement.sourceIdentity === file.sourceIdentity &&
       replacement.contentIdentity === file.contentIdentity,
   );
+}
+
+/** The expanded gaps and expansion memo one reload leaves behind. */
+export interface ReviewExpansionReconcile {
+  expandedGaps: ReviewExpandedGapState[];
+  expansionMemo: ReviewExpansionMemo[] | undefined;
+}
+
+/**
+ * Expansion-memo policy: which gaps a reload closes, remembers, and reopens.
+ *
+ * Gaps close as `reviewFileKeysWithRetiredExpansion` says. When only a file's diff basis changed
+ * (`reviewFileRevisionsEqual`), the gaps it had open are remembered under the diff that laid
+ * them out, and a later reload that brings that exact diff back reopens them, so a basis round
+ * trip, even through a state with no hunks, returns the expansion it started with. A gap id is
+ * reopened only on the diff that issued it, never on a different gap. Each file keeps one memo:
+ * a reload that closes open gaps replaces it, one that closes none keeps it until its diff
+ * returns, and a real edit, an unknown revision, or a file gone forgets it. Returns the same
+ * objects when no expansion retires.
+ */
+export function reconcileReviewExpansionForBasisChange(
+  state: Pick<ReviewState, "document" | "expandedGaps" | "expansionMemo">,
+  next: ReviewDocument,
+): ReviewExpansionReconcile {
+  const retired = reviewFileKeysWithRetiredExpansion(state.document, next);
+  if (retired.size === 0) {
+    return { expandedGaps: state.expandedGaps, expansionMemo: state.expansionMemo };
+  }
+
+  const nextByKey = new Map(next.files.map((file) => [file.key, file] as const));
+  const memoByKey = new Map((state.expansionMemo ?? []).map((memo) => [memo.fileKey, memo]));
+  const expandedGaps = state.expandedGaps.filter((gap) => !retired.has(gap.fileKey));
+  for (const previous of state.document.files) {
+    if (!retired.has(previous.key)) continue;
+    const memo = memoByKey.get(previous.key);
+    memoByKey.delete(previous.key);
+    const replacement = nextByKey.get(previous.key);
+    if (!replacement || !reviewFileRevisionsEqual(previous, replacement)) continue;
+
+    const openGapIds = state.expandedGaps
+      .filter((gap) => gap.fileKey === previous.key && gap.expanded)
+      .map((gap) => gap.gapId);
+    if (openGapIds.length > 0) {
+      memoByKey.set(previous.key, {
+        fileKey: previous.key,
+        contentIdentity: previous.contentIdentity,
+        gapIds: openGapIds,
+      });
+    }
+    if (memo?.contentIdentity === replacement.contentIdentity) {
+      for (const gapId of memo.gapIds) {
+        expandedGaps.push({ fileKey: previous.key, gapId, expanded: true });
+      }
+    } else if (memo && openGapIds.length === 0) {
+      memoByKey.set(previous.key, memo);
+    }
+  }
+
+  const expansionMemo = [...memoByKey.values()];
+  return { expandedGaps, expansionMemo: expansionMemo.length > 0 ? expansionMemo : undefined };
 }
 
 /** The file facts the shared filter reads. */

@@ -360,6 +360,27 @@ describe("useUserNoteComposer", () => {
     }
   });
 
+  // Intent: a reload that discards the open draft unmounts its editor without a blur event;
+  // the keyboard must still leave the vanished editor.
+  test("hands the keyboard back when the open draft leaves review state", async () => {
+    const transitions: string[] = [];
+    const focus = {
+      draft: () => transitions.push("draft"),
+      review: () => transitions.push("review"),
+      blurDraft: () => transitions.push("blur"),
+    };
+    const harness = await renderComposer(baseOptions({ draftNote, focus }));
+
+    try {
+      await act(async () => harness.replaceOptions(baseOptions({ draftNote: null, focus })));
+      await act(async () => setupRender(harness.setup));
+
+      expect(transitions).toEqual(["blur"]);
+    } finally {
+      await act(async () => harness.setup.renderer.destroy());
+    }
+  });
+
   test("publishes one created event with the prior draft file id and saved identity", async () => {
     const events: Array<{ event: string; payload: unknown }> = [];
     let saveCount = 0;

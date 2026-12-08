@@ -267,6 +267,7 @@ export function App({
     files: reviewFiles,
     getGeneration: getReviewGeneration,
   });
+  const { text: transientNoticeText, show: showTransientNotice } = useTimedNotice(3_000);
   const review = useTerminalReview({
     files: reviewFiles,
     initialShowAgentNotes: bootstrap.initialShowAgentNotes ?? false,
@@ -276,6 +277,8 @@ export function App({
     presentationScope: presentationScope.scope,
     sourceLabel: bootstrap.changeset.sourceLabel,
     stmlEnabled,
+    onDraftDiscardedByReload: (filePath) =>
+      showTransientNotice(`Draft discarded: ${filePath} changed`),
   });
   const initialNavigationApplied = useRef(false);
   useEffect(() => {
@@ -319,7 +322,6 @@ export function App({
     id: number;
     edge: "top" | "bottom";
   }>({ id: 0, edge: "top" });
-  const { text: transientNoticeText, show: showTransientNotice } = useTimedNotice(3_000);
 
   // The terminal's "Open in browser" command and `hunk session open` share one opener; both
   // need the daemon registration, so a session without a broker client offers neither.

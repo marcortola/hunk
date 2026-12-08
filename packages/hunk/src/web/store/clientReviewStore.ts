@@ -20,8 +20,8 @@
  *
  * The document comes from the mirror. Every new document is adopted with the store's own
  * `document/reconcile` action, which retires expansion and loaded source for files whose
- * content changed and keeps everything else, so a reload keeps the reader's state by file
- * key. Gap source text is loaded on demand from the file's `source` resource and recorded
+ * content changed, reopens gaps a basis round trip brings back, and keeps everything else, so
+ * a reload keeps the reader's state by file key. Gap source text is loaded on demand from the file's `source` resource and recorded
  * in the store's source-status vocabulary.
  */
 import { buildReviewAnnotationIndexFromNotes } from "../../core/review/annotations";

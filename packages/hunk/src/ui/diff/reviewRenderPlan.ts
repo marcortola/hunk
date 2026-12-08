@@ -364,11 +364,16 @@ function buildInlineVisibleNotePlacements(rows: DiffRow[], visibleAgentNotes: Vi
     placementsByAnchor.set(anchorRow.key, anchorPlacements);
   }
 
-  for (const placements of placementsByAnchor.values()) {
-    placements.forEach((placement, index) => {
+  // Notes on lines this diff does not draw all stack beside their gap owner's nearest row, so
+  // one row's cards, the open draft among them, read top to bottom by the line each hangs from
+  // rather than in the order the caller listed them.
+  for (const [anchorKey, placements] of placementsByAnchor) {
+    const ordered = orderReviewFileLevelNotes(placements, (placement) => placement.note);
+    ordered.forEach((placement, index) => {
       placement.noteIndex = index;
-      placement.noteCount = placements.length;
+      placement.noteCount = ordered.length;
     });
+    placementsByAnchor.set(anchorKey, ordered);
   }
 
   return placementsByAnchor;

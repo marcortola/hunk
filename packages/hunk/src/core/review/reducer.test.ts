@@ -1023,6 +1023,70 @@ describe("reloads that change only the diff basis", () => {
     ).toBeNull();
   });
 
+  // Intent: a reply or edit composer carried beneath a hunkless file saves there, as the
+  // composer it shows invites, without naming a hunk the file no longer has.
+  test.each([
+    [
+      "reply",
+      { type: "notes/start-reply", noteId: "note" },
+      { type: "notes/create-user", consumeDraft: true },
+    ],
+    [
+      "edit",
+      { type: "notes/start-edit", noteId: "note" },
+      { type: "notes/update-user", noteId: "note", consumeDraft: true },
+    ],
+  ] as const)("save a carried %s draft beneath a file left with no hunks", (kind, start, save) => {
+    const noted = addTestUserNote(createTestBasisState("show"), {
+      id: "note",
+      hunkIndex: 1,
+      line: 15,
+    });
+    const skipped = reloadTestBasis(
+      applyTestIntent(applyTestIntent(noted, start, { draftId: "draft-1" }), {
+        type: "notes/update-draft",
+        body: "saved without hunks",
+      }),
+      "skip-whitespace-only",
+    );
+
+    const saved = applyTestIntent(skipped, save, {
+      noteId: "reply",
+      timestamp: "2024-01-02T00:00:00.000Z",
+    });
+
+    expect(skipped.document.files[0]!.hunks).toEqual([]);
+    expect(saved.draftNote).toBeNull();
+    const file = saved.document.files[0]!;
+    expect(
+      saved.userNotes.map(({ note }) => ({
+        id: note.id,
+        parentId: note.parentId,
+        summary: note.summary,
+        placement: reviewNotePlacement(note, file),
+      })),
+    ).toEqual(
+      kind === "reply"
+        ? [
+            { id: "note", parentId: undefined, summary: "note note", placement: { kind: "file" } },
+            {
+              id: "reply",
+              parentId: "note",
+              summary: "saved without hunks",
+              placement: { kind: "file" },
+            },
+          ]
+        : [
+            {
+              id: "note",
+              parentId: undefined,
+              summary: "saved without hunks",
+              placement: { kind: "file" },
+            },
+          ],
+    );
+  });
+
   test("carry a range draft to its gap owner and back, and save a draft beneath a hunkless file", () => {
     const shown = createTestBasisState("show");
     const fileKey = shown.document.files[0]!.key;
@@ -1139,6 +1203,33 @@ describe("reloads that change only the diff basis", () => {
     expect(ignored.sourceStatusByFileKey).toEqual({ [fileKey]: { kind: "loaded", text: "src" } });
     expect(ignored.expandedGaps.filter((gap) => gap.fileKey === fileKey)).toEqual([]);
     expect(edited.sourceStatusByFileKey).toEqual({});
+  });
+
+  // Intent: a basis round trip returns the expansion it started with, even through a state with
+  // no hunks; a gap reopens only on the diff that laid it out, and a real edit forgets it.
+  test("reopen the gaps a round trip brings back, and forget them on a real edit", () => {
+    const shown = createTestBasisState("show");
+    const fileKey = shown.document.files[0]!.key;
+    const expanded = reduceAll(
+      shown,
+      { type: "expansion/toggle", fileKey, gapId: "before:1", expanded: true },
+      { type: "expansion/toggle", fileKey, gapId: "before:2", expanded: true },
+    );
+    const openGaps = (state: ReviewState) =>
+      state.expandedGaps.filter((gap) => gap.fileKey === fileKey && gap.expanded);
+    const edit = { newObjectId: "f".repeat(40) };
+
+    const ignored = reloadTestBasis(expanded, "ignore-whitespace");
+    const viaSkipped = reloadTestBasis(reloadTestBasis(ignored, "skip-whitespace-only"), "show");
+    const edited = reloadTestBasis(ignored, "ignore-whitespace", edit);
+
+    expect(openGaps(ignored)).toEqual([]);
+    expect(openGaps(reloadTestBasis(ignored, "show"))).toEqual(openGaps(expanded));
+    expect(openGaps(viaSkipped)).toEqual(openGaps(expanded));
+    expect(viaSkipped.expansionMemo).toBeUndefined();
+    expect(edited.expansionMemo).toBeUndefined();
+    expect(openGaps(reloadTestBasis(edited, "show"))).toEqual([]);
+    expect(openGaps(reloadTestBasis(expanded, "show", edit))).toEqual([]);
   });
 
   test("drop the viewed mark of a reshaped file and keep an unchanged file's", () => {

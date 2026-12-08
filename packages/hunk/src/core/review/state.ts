@@ -353,7 +353,8 @@ export function reviewNoteAnchorLine(note: ReviewAnchoredNote): ReviewLineAddres
 
 /**
  * File-level note order policy: notes beneath a hunkless file's row stack by anchor line, top to
- * bottom, as they sit beside the hunks once hunks return.
+ * bottom, as they sit beside the hunks once hunks return. Cards stacked beside one diff row,
+ * such as notes on undrawn lines gathered at their gap owner, follow the same order.
  *
  * The sort is stable, so notes on one line keep the order the caller lists them in (sidecar
  * annotations ahead of stored notes, threads in thread order). A reply shares its root's
@@ -391,6 +392,19 @@ export interface ReviewSelectionMemo {
   side: ReviewSide;
   start: number;
   end: number;
+}
+
+/**
+ * The gaps a basis-only reload closed on one file, kept so the diff that laid them out can
+ * reopen them when it returns.
+ *
+ * Session-local: shared state, snapshots, and wire formats never carry it.
+ */
+export interface ReviewExpansionMemo {
+  fileKey: string;
+  /** The diff whose gap ids these are. */
+  contentIdentity: string;
+  gapIds: string[];
 }
 
 /** Which anchor a selection asks the renderer to bring into view. */
@@ -519,6 +533,11 @@ export interface ReviewState {
   userNotes: ReviewStoredNote[];
   draftNote: ReviewDraftNote | null;
   expandedGaps: ReviewExpandedGapState[];
+  /**
+   * Gaps basis-only reloads closed, one entry per file
+   * (`reconcileReviewExpansionForBasisChange`). Absent until such a reload closes an open gap.
+   */
+  expansionMemo?: ReviewExpansionMemo[];
   sourceStatusByFileKey: Record<string, ReviewSourceStatus>;
   /**
    * Files the reviewer marked viewed, by file key, with the content identity each was viewed

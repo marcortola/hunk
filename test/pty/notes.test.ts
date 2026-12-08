@@ -16,41 +16,63 @@ import {
 const harness = createPtyHarness();
 
 /**
- * A "demo" VCS serving calc.ts with whitespace shown (three hunks), or, while `basis-skip`
- * exists in the repo, reported whitespace-only with the same blob ids. Flipping the marker
- * requests a reload, as an agent changing the diff basis would, so the test can switch bases
- * while a composer holds the keyboard.
+ * A "demo" VCS serving calc.ts in the state named by the `basis-state` file in the repo, so a
+ * test can switch the diff basis while a composer holds the keyboard, as an agent would:
+ * - absent (shown): three hunks, at lines 3, 15 and a whitespace-only change at 27;
+ * - `w`: the same blobs with whitespace ignored, two hunks;
+ * - `skip`: the same blobs reported whitespace-only, with no hunks;
+ * - `edit`: a real edit, a new blob whose line 15 changed again.
+ * Every change of state requests a reload.
  */
 const BASIS_RELOAD_EXTENSION_SOURCE = `
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const OLD_ID = "37a446ec046c88f53322e1f2ec92d9d8cd738baa";
 const NEW_ID = "1116403f7c4dbc85e9b967f4e9e3739130892fa1";
+const EDITED_ID = "9a0b6f3e2d1c4b5a69788796a5b4c3d2e1f00112";
 const oldLines = Array.from({ length: 30 }, (_unused, index) => "const v" + (index + 1) + " = " + (index + 1) + ";");
-const newLines = oldLines.map((line, index) =>
-  index === 2 || index === 26 ? "  " + line : index === 14 ? "const v15 = 150;" : line,
-);
 
-function hunk(header, from, to, changed) {
+function newLines(v15) {
+  return oldLines.map((line, index) =>
+    index === 2 ? "const v3 = 30;" : index === 14 ? "const v15 = " + v15 + ";" : index === 26 ? "  " + line : line,
+  );
+}
+
+function hunk(lines, header, from, to, changed) {
   const body = [header];
   for (let line = from; line <= to; line += 1) {
-    if (line === changed) body.push("-" + oldLines[line - 1], "+" + newLines[line - 1]);
+    if (line === changed) body.push("-" + oldLines[line - 1], "+" + lines[line - 1]);
     else body.push(" " + oldLines[line - 1]);
   }
   return body;
 }
 
-const showPatch = [
-  "diff --git a/calc.ts b/calc.ts",
-  "index " + OLD_ID + ".." + NEW_ID + " 100644",
-  "--- a/calc.ts",
-  "+++ b/calc.ts",
-  ...hunk("@@ -1,6 +1,6 @@", 1, 6, 3),
-  ...hunk("@@ -12,7 +12,7 @@ const v11 = 11;", 12, 18, 15),
-  ...hunk("@@ -24,7 +24,7 @@ const v23 = 23;", 24, 30, 27),
-  "",
-].join("\\n");
+function patch(newId, lines, hunkCount) {
+  const hunks = [
+    hunk(lines, "@@ -1,6 +1,6 @@", 1, 6, 3),
+    hunk(lines, "@@ -12,7 +12,7 @@ const v11 = 11;", 12, 18, 15),
+    hunk(lines, "@@ -24,7 +24,7 @@ const v23 = 23;", 24, 30, 27),
+  ].slice(0, hunkCount);
+  return [
+    "diff --git a/calc.ts b/calc.ts",
+    "index " + OLD_ID + ".." + newId + " 100644",
+    "--- a/calc.ts",
+    "+++ b/calc.ts",
+    ...hunks.flat(),
+    "",
+  ].join("\\n");
+}
+
+// Full sources let the review expand the context between hunks.
+function sourceReader(lines) {
+  return async ({ side }) => (side === "old" ? oldLines : lines).join("\\n") + "\\n";
+}
+
+function basisState(cwd) {
+  const path = join(cwd, "basis-state");
+  return existsSync(path) ? readFileSync(path, "utf8").trim() : "shown";
+}
 
 let watching = false;
 
@@ -63,7 +85,14 @@ export default function (hunk) {
       "working-tree-diff": {
         async load(_input, ctx) {
           const base = { repoRoot: ctx.cwd, sourceLabel: ctx.cwd, title: "demo working copy" };
-          if (!existsSync(join(ctx.cwd, "basis-skip"))) return { ...base, patchText: showPatch };
+          const state = basisState(ctx.cwd);
+          const shown = { ...base, readFileSource: sourceReader(newLines(150)) };
+          if (state === "w") return { ...shown, patchText: patch(NEW_ID, newLines(150), 2) };
+          if (state === "edit") {
+            const edited = newLines(151);
+            return { ...base, readFileSource: sourceReader(edited), patchText: patch(EDITED_ID, edited, 3) };
+          }
+          if (state !== "skip") return { ...shown, patchText: patch(NEW_ID, newLines(150), 3) };
           return {
             ...base,
             patchText: "",
@@ -84,11 +113,11 @@ export default function (hunk) {
   hunk.on("startup", (_event, ctx) => {
     if (watching) return;
     watching = true;
-    let skipped = false;
+    let current = "shown";
     setInterval(() => {
-      const next = existsSync(join(ctx.cwd, "basis-skip"));
-      if (next === skipped) return;
-      skipped = next;
+      const next = basisState(ctx.cwd);
+      if (next === current) return;
+      current = next;
       hunk.events.emit("basis-fixture:changed", {});
     }, 50);
   });
@@ -101,6 +130,36 @@ setDefaultTimeout(20_000);
 afterEach(() => {
   harness.cleanup();
 });
+
+/** Launch the basis fixture's review and return a switch for its `basis-state` file. */
+async function launchBasisReloadTestReview(rows: number) {
+  const configHome = harness.createIsolatedConfigHome();
+  const fixture = harness.createRepoExtensionFixture(BASIS_RELOAD_EXTENSION_SOURCE);
+  const stateFile = join(fixture.dir, "basis-state");
+  const session = await harness.launchHunk({
+    args: [
+      "--extension",
+      join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+      "diff",
+      "--vcs",
+      "demo",
+      "--mode",
+      "unified",
+    ],
+    cwd: fixture.dir,
+    cols: 120,
+    rows,
+    env: { XDG_CONFIG_HOME: configHome },
+  });
+
+  /** Move the fixture to another state; the extension requests the reload. */
+  const setBasisState = (state: "shown" | "w" | "skip" | "edit") => {
+    if (state === "shown") rmSync(stateFile, { force: true });
+    else writeFileSync(stateFile, state);
+  };
+
+  return { session, setBasisState };
+}
 
 describe("PTY notes", () => {
   test("agent notes can be revealed and hidden in the live diff UI", async () => {
@@ -726,32 +785,15 @@ describe("PTY notes", () => {
   });
 
   test("a draft follows its note beneath a file left with no hunks and back", async () => {
-    const configHome = harness.createIsolatedConfigHome();
-    const fixture = harness.createRepoExtensionFixture(BASIS_RELOAD_EXTENSION_SOURCE);
-    const marker = join(fixture.dir, "basis-skip");
+    const { session, setBasisState } = await launchBasisReloadTestReview(30);
     const message = "Only whitespace changed.";
-    const session = await harness.launchHunk({
-      args: [
-        "--extension",
-        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
-        "diff",
-        "--vcs",
-        "demo",
-        "--mode",
-        "unified",
-      ],
-      cwd: fixture.dir,
-      cols: 120,
-      rows: 30,
-      env: { XDG_CONFIG_HOME: configHome },
-    });
 
     try {
       await session.waitForText(/v15 = 150/, { timeout: 20_000 });
       await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
       await session.type("Indented");
 
-      writeFileSync(marker, "");
+      setBasisState("skip");
       const skipped = await harness.waitForSnapshot(
         session,
         (text) =>
@@ -765,7 +807,7 @@ describe("PTY notes", () => {
       await session.type(" here");
       await harness.waitForSnapshot(session, (text) => text.includes("Indented here"), 5_000);
 
-      rmSync(marker);
+      setBasisState("shown");
       const shown = await harness.waitForSnapshot(
         session,
         (text) =>
@@ -773,10 +815,127 @@ describe("PTY notes", () => {
         10_000,
       );
       expect(shown).toContain("v3 = 3");
+
+      // The composer back on its hunk keeps the keyboard and the caret where typing left it.
+      await session.type(" too");
+      await harness.waitForSnapshot(session, (text) => text.includes("Indented here too"), 5_000);
       await harness.pressAndWaitForSnapshot(
         session,
         ["ctrl", "s"],
-        (text) => !text.includes("Draft note") && text.includes("Indented here"),
+        (text) => !text.includes("Draft note") && text.includes("Indented here too"),
+      );
+    } finally {
+      session.close();
+    }
+  });
+
+  // Intent: whatever removes the open draft from review state, the keyboard goes back to the
+  // review, as Escape would leave it, and the reviewer learns the typed text is gone.
+  test("a real edit that discards an open draft returns the keyboard to the review", async () => {
+    const { session, setBasisState } = await launchBasisReloadTestReview(30);
+
+    try {
+      await session.waitForText(/v15 = 150/, { timeout: 20_000 });
+      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
+      await session.type("Lost to the edit");
+
+      setBasisState("edit");
+      const edited = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("v15 = 151") && !text.includes("Draft note"),
+        10_000,
+      );
+      expect(edited).toContain("Draft discarded");
+
+      await harness.pressAndWaitForSnapshot(
+        session,
+        "?",
+        (text) => text.includes("Keyboard help") || text.includes("Controls help"),
+        5_000,
+      );
+    } finally {
+      session.close();
+    }
+  });
+
+  // Intent: a basis round trip reopens the gap the reviewer expanded, and the draft written on
+  // one of its lines hangs from that line again rather than from the gap owner's edge.
+  test("a gap expanded before a basis round trip reopens with its draft", async () => {
+    const { session, setBasisState } = await launchBasisReloadTestReview(40);
+
+    try {
+      await session.waitForText(/v3 = 30/, { timeout: 20_000 });
+      await session.press("]");
+      await session.press("]");
+      await session.waitIdle({ timeout: 300 });
+      // Hunk 3 has no gap below it, so the nearest gap is lines 19-23, and the current line
+      // moves onto its first line.
+      await harness.pressAndWaitForText(session, "z", /v21 = 21/, { timeout: 5_000 });
+      await session.waitIdle({ timeout: 500 });
+      for (const _step of [1, 2, 3]) await session.press("j");
+      await session.waitIdle({ timeout: 300 });
+      await harness.pressAndWaitForText(session, "c", /Draft note - calc\.ts R22/, {
+        timeout: 5_000,
+      });
+      await session.type("Gap draft");
+
+      setBasisState("w");
+      await harness.waitForSnapshot(
+        session,
+        (text) => !text.includes("v21 = 21") && text.includes("Gap draft"),
+        10_000,
+      );
+
+      setBasisState("shown");
+      const shown = await harness.waitForSnapshot(
+        session,
+        (text) => text.includes("v21 = 21") && text.includes("Gap draft"),
+        10_000,
+      );
+      expect(lineIndexOf(shown, "Draft note - calc.ts R22")).toBe(
+        lineIndexOf(shown, "v22 = 22") + 1,
+      );
+    } finally {
+      session.close();
+    }
+  });
+
+  // Intent: a basis round trip returns the selection to the hunk it left, even through a state
+  // with no hunks, unless the reviewer chose another hunk in between. A new draft opens on the
+  // selected hunk's first line, which names the selection.
+  test.each([
+    ["returns to the hunk it left", ["w"], 24],
+    ["returns through a state with no hunks", ["skip"], 24],
+    ["stays where the reviewer moved in between", ["w", "["], 1],
+  ] as const)("a basis round trip's selection %s", async (_case, between, draftLine) => {
+    const { session, setBasisState } = await launchBasisReloadTestReview(14);
+
+    try {
+      await session.waitForText(/v3 = 30/, { timeout: 20_000 });
+      await harness.pressAndWaitForText(session, "]", /v15 = 150/, { timeout: 5_000 });
+      await harness.pressAndWaitForText(session, "]", /v27 = 27/, { timeout: 5_000 });
+
+      for (const step of between) {
+        if (step === "[") {
+          await harness.pressAndWaitForText(session, "[", /v3 = 30/, { timeout: 5_000 });
+          continue;
+        }
+        setBasisState(step);
+        await harness.waitForSnapshot(
+          session,
+          (text) => !text.includes("v27 = 27") && !text.includes("+3"),
+          10_000,
+        );
+      }
+
+      setBasisState("shown");
+      await session.waitForText(/\+3/, { timeout: 10_000 });
+      await session.waitIdle({ timeout: 500 });
+      await harness.pressAndWaitForText(
+        session,
+        "c",
+        new RegExp(`Draft note - calc\\.ts R${draftLine} `),
+        { timeout: 5_000 },
       );
     } finally {
       session.close();
