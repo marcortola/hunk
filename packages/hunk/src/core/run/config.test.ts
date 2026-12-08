@@ -69,6 +69,7 @@ describe("config persistence", () => {
         "# personal defaults",
         'theme = "github-dark-default"',
         'mode = "stack"',
+        'whitespace = "ignore-all-space"',
         "wrap_lines = false",
         "",
         "[custom_theme]",
@@ -97,6 +98,7 @@ describe("config persistence", () => {
         "# personal defaults",
         'theme = "dracula"',
         'mode = "unified"',
+        'whitespace = "ignore-all-space"',
         "wrap_lines = true",
         "line_numbers = false",
         "hunk_headers = false",
@@ -248,6 +250,31 @@ describe("config resolution", () => {
       env: { HOME: home },
     });
     expect(fromFlag.input.options.cursorLine).toBe("off");
+  });
+
+  test("reads the whitespace mode from config, lets the CLI flag outrank it, ignores invalid values", () => {
+    const home = createTempDir("hunk-config-home-");
+    const repo = createTempDir("hunk-config-repo-");
+    createRepo(repo);
+    const configPath = join(home, ".config", "hunk", "config.toml");
+    mkdirSync(join(home, ".config", "hunk"), { recursive: true });
+    const resolveWhitespace = (flag?: "show" | "ignore-all-space") =>
+      resolveConfiguredCliInput(
+        { kind: "vcs", staged: false, options: flag ? { whitespace: flag } : {} },
+        { cwd: repo, env: { HOME: home } },
+      ).input.options.whitespace;
+
+    writeFileSync(configPath, 'whitespace = "ignore-space-change"');
+    expect(resolveWhitespace()).toBe("ignore-space-change");
+    expect(resolveWhitespace("show")).toBe("show");
+
+    writeFileSync(configPath, 'whitespace = "show"');
+    expect(resolveWhitespace("ignore-all-space")).toBe("ignore-all-space");
+
+    for (const invalid of ['"tabs"', "true"]) {
+      writeFileSync(configPath, `whitespace = ${invalid}`);
+      expect(resolveWhitespace()).toBeUndefined();
+    }
   });
 
   test("falls back to the built-in current-line style when config names an unknown one", () => {

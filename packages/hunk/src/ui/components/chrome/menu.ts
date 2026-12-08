@@ -1,4 +1,4 @@
-import { measureTextWidth } from "../../lib/text";
+import { fitText, measureTextWidth } from "../../lib/text";
 
 export type MenuId = "file" | "view" | "navigate" | "commit" | "agent" | "extensions" | "help";
 
@@ -195,6 +195,20 @@ export function menuWidth(entries: MenuEntry[]) {
 export function menuBarTitleWidth(menuSpecs: readonly MenuSpec[], terminalWidth: number) {
   const menusWidth = menuSpecs.reduce((total, spec) => total + spec.width, 0);
   return Math.max(0, terminalWidth - menusWidth - 6);
+}
+
+/**
+ * Fit the top-bar title and its status suffix into the title's cells, truncating the title
+ * before the suffix so a status such as the whitespace indicator stays whole. A suffix wider
+ * than the cells on its own is left out rather than cut, and the title fits as it would alone.
+ */
+export function fitMenuBarTitle(title: string, suffix: string, width: number) {
+  const suffixWidth = measureTextWidth(suffix);
+  if (suffixWidth === 0 || suffixWidth > width) {
+    return fitText(title, width);
+  }
+
+  return `${fitText(title, width - suffixWidth)}${suffix}`;
 }
 
 /** Return the border-inclusive height of a dropdown menu. */

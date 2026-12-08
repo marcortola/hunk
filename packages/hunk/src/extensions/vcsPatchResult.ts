@@ -16,8 +16,10 @@ import type {
   ExtensionVcsFileBytesReader,
   ExtensionVcsFileSourceReader,
   ExtensionVcsPatchResult,
+  ExtensionVcsWhitespaceMode,
 } from "../extension-api/types";
 import { validateExtensionReviewDescriptor } from "../core/reviewDescriptor";
+import { isWhitespaceMode } from "../core/run/commandInputs";
 
 /**
  * Turning a published VCS patch result into the model Hunk reviews.
@@ -199,6 +201,26 @@ function toInternalExtraFile(
   );
 }
 
+/**
+ * Validate the acknowledged whitespace mode, dropping `show` because it is the default.
+ *
+ * An unknown mode fails the load rather than reading as `show`: the UI claims a mode only
+ * on acknowledgement, so a mode it cannot name must not pass for one.
+ */
+function validateWhitespaceMode(
+  value: unknown,
+): Exclude<ExtensionVcsWhitespaceMode, "show"> | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isWhitespaceMode(value)) {
+    throw new Error(
+      'VCS patch result whitespace must be "show", "ignore-space-change", or "ignore-all-space".',
+    );
+  }
+  return value === "show" ? undefined : value;
+}
+
 /** Convert one published patch result into the internal result loaders consume. */
 export function toInternalVcsPatchResult(result: ExtensionVcsPatchResult): VcsPatchResult {
   const sourceFetcherBuilder = result.readFileSource
@@ -207,6 +229,7 @@ export function toInternalVcsPatchResult(result: ExtensionVcsPatchResult): VcsPa
   const byteFetcherBuilder = result.readFileBytes
     ? toByteFetcherBuilder(result.readFileBytes)
     : undefined;
+  const whitespace = validateWhitespaceMode(result.whitespace);
 
   return {
     repoRoot: result.repoRoot,
@@ -221,5 +244,6 @@ export function toInternalVcsPatchResult(result: ExtensionVcsPatchResult): VcsPa
     extraFiles: result.extraFiles?.map((entry, index) =>
       toInternalExtraFile(entry, index, result.repoRoot, sourceFetcherBuilder, byteFetcherBuilder),
     ),
+    ...(whitespace ? { whitespace } : {}),
   };
 }

@@ -80,7 +80,7 @@ void _mixedBatchItemIsNotACommand;
 
 describe("session daemon request validation", () => {
   test("uses the daemon revision for structured reloads with canonical layout payloads", () => {
-    expect(HUNK_SESSION_DAEMON_VERSION).toBe(23);
+    expect(HUNK_SESSION_DAEMON_VERSION).toBe(24);
   });
 
   test("strictly parses cross-process capabilities", () => {
@@ -128,6 +128,20 @@ describe("session daemon request validation", () => {
     ).toMatchObject({
       nextInput: { options: { mode: "unified" } },
     });
+  });
+
+  test("carries the whitespace mode through reload payloads and rejects unknown modes", () => {
+    const reloadWith = (whitespace: string) =>
+      parseSessionDaemonRequest({
+        action: "reload",
+        selector: { sessionId: "s-1" },
+        nextInput: { kind: "vcs", staged: false, options: { whitespace } },
+      });
+
+    expect(reloadWith("ignore-all-space")).toMatchObject({
+      nextInput: { options: { whitespace: "ignore-all-space" } },
+    });
+    expect(() => reloadWith("tabs")).toThrow();
   });
 
   test("rejects the removed fast option in reload payloads", () => {

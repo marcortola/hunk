@@ -101,6 +101,9 @@ Use `--files <left> <right>` for concrete-file comparison; this replaces the for
 | `--cached`               | alias for --staged                                                                            |
 | `--exclude-untracked`    | exclude untracked files from working tree reviews                                             |
 | `--no-exclude-untracked` | include untracked files in working tree reviews Compatibility inverse; omitted from `--help`. |
+| `--whitespace <mode>`    | whitespace changes: show, ignore-space-change, ignore-all-space                               |
+| `-b`                     | alias for --whitespace ignore-space-change                                                    |
+| `-w`                     | alias for --whitespace ignore-all-space                                                       |
 | `--web`                  | serve this review in the browser instead of the terminal                                      |
 | `--no-open`              | with --web, print the review URL without opening a browser                                    |
 | `--no-watch`             | do not reload when the input changes (overrides --web and config)                             |
@@ -121,11 +124,14 @@ hunk show [target] [-- <pathspec...>]
 
 ### Command-specific options
 
-| Option       | Description                                                       |
-| ------------ | ----------------------------------------------------------------- |
-| `--web`      | serve this review in the browser instead of the terminal          |
-| `--no-open`  | with --web, print the review URL without opening a browser        |
-| `--no-watch` | do not reload when the input changes (overrides --web and config) |
+| Option                | Description                                                       |
+| --------------------- | ----------------------------------------------------------------- |
+| `--whitespace <mode>` | whitespace changes: show, ignore-space-change, ignore-all-space   |
+| `-b`                  | alias for --whitespace ignore-space-change                        |
+| `-w`                  | alias for --whitespace ignore-all-space                           |
+| `--web`               | serve this review in the browser instead of the terminal          |
+| `--no-open`           | with --web, print the review URL without opening a browser        |
+| `--no-watch`          | do not reload when the input changes (overrides --web and config) |
 
 Also accepts `--watch`: auto-reload when the current diff input changes.
 
@@ -320,11 +326,14 @@ hunk stash show [ref]
 
 ### Command-specific options
 
-| Option       | Description                                                       |
-| ------------ | ----------------------------------------------------------------- |
-| `--web`      | serve this review in the browser instead of the terminal          |
-| `--no-open`  | with --web, print the review URL without opening a browser        |
-| `--no-watch` | do not reload when the input changes (overrides --web and config) |
+| Option                | Description                                                       |
+| --------------------- | ----------------------------------------------------------------- |
+| `--whitespace <mode>` | whitespace changes: show, ignore-space-change, ignore-all-space   |
+| `-b`                  | alias for --whitespace ignore-space-change                        |
+| `-w`                  | alias for --whitespace ignore-all-space                           |
+| `--web`               | serve this review in the browser instead of the terminal          |
+| `--no-open`           | with --web, print the review URL without opening a browser        |
+| `--no-watch`          | do not reload when the input changes (overrides --web and config) |
 
 Also accepts `--watch`: auto-reload when the current diff input changes.
 

@@ -21,6 +21,10 @@ import { loadAppBootstrap as loadCoreAppBootstrap, type LoadAppBootstrapOptions 
 import type { CliInput } from "../run/commandInputs";
 import type { VcsAdapter } from "../vcs/types";
 import { computeWatchSignature } from "../watch/signature";
+import { normalizeCombinedGitPatch } from "../patch/gitFormat";
+import { reviewEmptyDiffReason } from "../review/document";
+import type { AppBootstrap } from "../bootstrap";
+import type { ExtensionVcsWhitespaceMode } from "../../extension-api/types";
 
 const tempDirs: string[] = [];
 
@@ -242,6 +246,28 @@ describe("loadAppBootstrap", () => {
     expect(bootstrap.changeset.files[0]?.patch).toContain("+hello");
     // Watch planning has to resolve the same extension adapter the load used.
     expect(bootstrap.reloadContext.vcsCatalog?.adapters).toEqual([adapter]);
+  });
+
+  test("leaves the whitespace mode unacknowledged when an adapter does not report applying it", async () => {
+    const dir = createTempDir("hunk-adapter-whitespace-noack-");
+    const adapter: VcsAdapter = {
+      id: "demo",
+      name: "Demo VCS",
+      detect: () => null,
+      operations: {
+        "working-tree-diff": {
+          load: async () => ({ repoRoot: dir, sourceLabel: dir, title: "demo", patchText: "" }),
+        },
+      },
+    };
+
+    // The indicator follows the adapter's acknowledgement, never the requested option.
+    const bootstrap = await loadAppBootstrap(
+      { kind: "vcs", staged: false, options: { vcs: "demo", whitespace: "ignore-all-space" } },
+      { cwd: dir, vcsCatalog: createVcsCatalog([adapter], "demo", []) },
+    );
+
+    expect(bootstrap.whitespace).toBeUndefined();
   });
 
   test("carries provider review metadata into direct CLI review bootstraps", async () => {
@@ -1908,6 +1934,272 @@ describe("loadAppBootstrap", () => {
 
     expect(bootstrap.changeset.files).toHaveLength(1);
     expect(bootstrap.changeset.files[0]?.path).toBe("a/inner.ts");
+  });
+});
+
+/** Read `-a,b +c,d` ranges from each `@@` header of Git's own patch, one list per file with hunks. */
+function readTestGitHunkRanges(patchText: string) {
+  return patchText
+    .split(/^diff --(?:git|cc|combined) /m)
+    .slice(1)
+    .map((chunk) =>
+      [...chunk.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(
+        (match) => `-${match[1]},${match[2] ?? 1} +${match[3]},${match[4] ?? 1}`,
+      ),
+    )
+    .filter((ranges) => ranges.length > 0);
+}
+
+/** Read the same ranges from a loaded review, one list per file with hunks. */
+function readTestReviewHunkRanges(bootstrap: AppBootstrap) {
+  return bootstrap.changeset.files
+    .map((file) =>
+      file.metadata.hunks.map(
+        (hunk) =>
+          `-${hunk.deletionStart},${hunk.deletionCount} +${hunk.additionStart},${hunk.additionCount}`,
+      ),
+    )
+    .filter((ranges) => ranges.length > 0);
+}
+
+/** List a loaded review's file paths in review order. */
+function readTestReviewPaths(bootstrap: AppBootstrap) {
+  return bootstrap.changeset.files.map((file) => file.path);
+}
+
+describe("loadAppBootstrap git whitespace modes", () => {
+  const original = Array.from({ length: 30 }, (_, index) => `const value${index} = ${index};`);
+  // Reindents the first five lines and makes one real edit far enough away to be its own hunk.
+  const reindentedWithEdit = original.map((line, index) =>
+    index < 5 ? `  ${line}` : index === 20 ? "const value20 = 2000;" : line,
+  );
+
+  test("filters a working-tree review like git diff -w and -b and acknowledges the mode", async () => {
+    const dir = createTempRepo("hunk-git-whitespace-diff-");
+    writeFileSync(join(dir, "mixed.ts"), `${original.join("\n")}\n`);
+    writeFileSync(join(dir, "only-whitespace.txt"), "x = 1\n");
+    writeFileSync(join(dir, "spacing.txt"), "a b\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    writeFileSync(join(dir, "mixed.ts"), `${reindentedWithEdit.join("\n")}\n`);
+    writeFileSync(join(dir, "only-whitespace.txt"), "x  =  1\n");
+    writeFileSync(join(dir, "spacing.txt"), "ab\n");
+    const load = (whitespace?: ExtensionVcsWhitespaceMode, pathspecs?: string[]) =>
+      loadFromRepo(dir, {
+        kind: "vcs",
+        staged: false,
+        pathspecs,
+        options: whitespace ? { whitespace } : {},
+      });
+
+    const shown = await load();
+    expect(readTestReviewPaths(shown)).toEqual(["mixed.ts", "only-whitespace.txt", "spacing.txt"]);
+    expect(shown.whitespace).toBeUndefined();
+
+    const ignoringAll = await load("ignore-all-space");
+    expect(readTestReviewPaths(ignoringAll)).toEqual(["mixed.ts"]);
+    expect(ignoringAll.changeset.files[0]?.metadata.hunks).toHaveLength(1);
+    expect(readTestReviewHunkRanges(ignoringAll)).toEqual(
+      readTestGitHunkRanges(git(dir, "diff", "-w", "--no-color")),
+    );
+    expect(ignoringAll.whitespace).toBe("ignore-all-space");
+    expect(ignoringAll.changeset.title).toEndWith("working tree");
+
+    const ignoringChange = await load("ignore-space-change");
+    expect(readTestReviewPaths(ignoringChange)).toEqual(["mixed.ts", "spacing.txt"]);
+    expect(readTestReviewHunkRanges(ignoringChange)).toEqual(
+      readTestGitHunkRanges(git(dir, "diff", "-b", "--no-color")),
+    );
+    expect(ignoringChange.whitespace).toBe("ignore-space-change");
+
+    // A review whose every change is whitespace is empty, yet still acknowledged.
+    const allWhitespace = await load("ignore-all-space", ["only-whitespace.txt"]);
+    expect(allWhitespace.changeset.files).toEqual([]);
+    expect(allWhitespace.whitespace).toBe("ignore-all-space");
+  });
+
+  test("filters commit and stash reviews like git show -w and git stash show -p -w", async () => {
+    const dir = createTempRepo("hunk-git-whitespace-show-");
+    writeFileSync(join(dir, "mixed.ts"), `${original.join("\n")}\n`);
+    writeFileSync(join(dir, "only-whitespace.txt"), "x = 1\n");
+    writeFileSync(join(dir, "mode.sh"), "echo mode\n");
+    writeFileSync(
+      join(dir, "old-name.txt"),
+      `${Array.from({ length: 10 }, (_, index) => `renamed line ${index}`).join("\n")}\n`,
+    );
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    writeFileSync(join(dir, "mixed.ts"), `${reindentedWithEdit.join("\n")}\n`);
+    writeFileSync(join(dir, "only-whitespace.txt"), "x  =  1\n");
+    git(dir, "mv", "old-name.txt", "new-name.txt");
+    // Reindenting two of ten lines keeps the rename below 100% similarity.
+    writeFileSync(
+      join(dir, "new-name.txt"),
+      `${Array.from({ length: 10 }, (_, index) => `${index < 2 ? "  " : ""}renamed line ${index}`).join("\n")}\n`,
+    );
+    git(dir, "add", ".");
+    git(dir, "update-index", "--chmod=+x", "mode.sh");
+    git(dir, "commit", "-m", "reindent, rename, and mode change");
+
+    const revision = await loadFromRepo(dir, {
+      kind: "show",
+      ref: "HEAD",
+      options: { whitespace: "ignore-all-space" },
+    });
+    expect(readTestReviewPaths(revision)).toEqual(["mixed.ts", "mode.sh", "new-name.txt"]);
+    expect(readTestReviewHunkRanges(revision)).toEqual(
+      readTestGitHunkRanges(git(dir, "show", "--format=", "-w", "--no-color", "HEAD")),
+    );
+    expect(revision.changeset.files[2]?.previousPath).toBe("old-name.txt");
+    // The mode change and the reindented rename stay listed, explained as having no hunks.
+    for (const file of revision.changeset.files.slice(1)) {
+      expect(file.metadata.hunks).toHaveLength(0);
+      expect(
+        reviewEmptyDiffReason({
+          changeKind: file.metadata.type,
+          binary: false,
+          tooLarge: false,
+        }),
+      ).toBe("no-hunks");
+    }
+    expect(revision.whitespace).toBe("ignore-all-space");
+
+    writeFileSync(join(dir, "mixed.ts"), `${original.join("\n")}\n`);
+    // The pathspec leaves out mode.sh, whose on-disk mode still differs from the index.
+    git(dir, "stash", "push", "-m", "undo the reindent", "--", "mixed.ts");
+    const stash = await loadFromRepo(dir, {
+      kind: "stash-show",
+      options: { whitespace: "ignore-all-space" },
+    });
+    expect(readTestReviewPaths(stash)).toEqual(["mixed.ts"]);
+    expect(readTestReviewHunkRanges(stash)).toEqual(
+      readTestGitHunkRanges(git(dir, "stash", "show", "-p", "-w", "--no-color")),
+    );
+    expect(stash.whitespace).toBe("ignore-all-space");
+  });
+
+  test("filters a merge commit like git show -w after the combined-diff normalization", async () => {
+    const dir = createTempRepo("hunk-git-whitespace-merge-");
+    writeFileSync(join(dir, "merged.ts"), `${original.join("\n")}\n`);
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "initial");
+    git(dir, "checkout", "-b", "topic");
+    writeFileSync(
+      join(dir, "merged.ts"),
+      `${original.map((line, index) => (index === 10 ? "const value10 = 'topic';" : line)).join("\n")}\n`,
+    );
+    git(dir, "commit", "-am", "topic edit");
+    git(dir, "checkout", "master");
+    writeFileSync(
+      join(dir, "merged.ts"),
+      `${original.map((line, index) => (index === 10 ? "const value10 = 'master';" : line)).join("\n")}\n`,
+    );
+    git(dir, "commit", "-am", "master edit");
+    Bun.spawnSync(["git", "merge", "topic"], { cwd: dir, stdout: "ignore", stderr: "ignore" });
+    // The resolution reindents a run of lines and settles the conflicting one.
+    writeFileSync(
+      join(dir, "merged.ts"),
+      `${original
+        .map((line, index) =>
+          index === 10 ? "const value10 = 'both';" : index > 20 && index < 25 ? `  ${line}` : line,
+        )
+        .join("\n")}\n`,
+    );
+    git(dir, "commit", "-am", "merge topic");
+
+    const merge = await loadFromRepo(dir, {
+      kind: "show",
+      ref: "HEAD",
+      options: { whitespace: "ignore-all-space" },
+    });
+    const gitRanges = readTestGitHunkRanges(
+      normalizeCombinedGitPatch(git(dir, "show", "--format=", "-w", "--no-color", "HEAD")),
+    );
+    expect(gitRanges).toHaveLength(1);
+    expect(readTestReviewHunkRanges(merge)).toEqual(gitRanges);
+  });
+
+  test("tags the moved lines git diff -w --color-moved=zebra colors", async () => {
+    const dir = createTempRepo("hunk-git-whitespace-moved-");
+    const block = [
+      "relocated block first line has many chars",
+      "relocated block second line has many chars",
+      "relocated block third line has many chars",
+    ];
+    const middle = ["middle unchanged one has many chars", "middle unchanged two has many chars"];
+    writeFileSync(
+      join(dir, "example.txt"),
+      `${["start anchor", ...block, ...middle, "end anchor"].join("\n")}\n`,
+    );
+    git(dir, "add", "example.txt");
+    git(dir, "commit", "-m", "initial");
+    git(dir, "config", "--local", "diff.colorMoved", "zebra");
+    writeFileSync(
+      join(dir, "example.txt"),
+      `${["start anchor", ...middle, ...block.map((line) => `    ${line}`), "end anchor"].join("\n")}\n`,
+    );
+
+    const bootstrap = await loadFromRepo(dir, {
+      kind: "vcs",
+      staged: false,
+      options: { whitespace: "ignore-all-space", colorMoved: true },
+    });
+    const file = bootstrap.changeset.files[0]!;
+    const hunkMoved = (lines: string[], kinds: readonly (string | undefined)[] | undefined) =>
+      lines.filter((_line, index) => kinds?.[index] === "moved").map((line) => line.trimEnd());
+
+    // Git paints moved lines bold cyan (added) and bold magenta (removed) under these colors.
+    const gitOutput = git(
+      dir,
+      "-c",
+      "color.diff.newMoved=cyan bold",
+      "-c",
+      "color.diff.newMovedAlternative=cyan bold",
+      "-c",
+      "color.diff.oldMoved=magenta bold",
+      "-c",
+      "color.diff.oldMovedAlternative=magenta bold",
+      "diff",
+      "-w",
+      "--color=always",
+      "--color-moved=zebra",
+    ).split("\n");
+    const gitMoved = (color: string, sign: string) =>
+      gitOutput
+        .filter((line) => line.startsWith(`\u001b[1;${color}m${sign}`))
+        .map((line) => line.replace(/\u001b\[[0-9;]*m/g, "").slice(1));
+
+    expect(gitMoved("36", "+")).toEqual(middle);
+    expect(hunkMoved(file.metadata.additionLines, file.lineMoveKinds?.additionLines)).toEqual(
+      gitMoved("36", "+"),
+    );
+    expect(hunkMoved(file.metadata.deletionLines, file.lineMoveKinds?.deletionLines)).toEqual(
+      gitMoved("35", "-"),
+    );
+  });
+
+  test("counts only the filtered lines toward the too-large line limit", async () => {
+    const dir = createTempRepo("hunk-git-whitespace-large-");
+    const lines = Array.from({ length: 21_000 }, (_, index) => `line ${index}`);
+    writeFileSync(join(dir, "reindented.txt"), `${lines.join("\n")}\n`);
+    git(dir, "add", "reindented.txt");
+    git(dir, "commit", "-m", "initial");
+    writeFileSync(
+      join(dir, "reindented.txt"),
+      `${lines.map((line, index) => (index === 100 ? "line one hundred" : `  ${line}`)).join("\n")}\n`,
+    );
+    const load = (whitespace?: ExtensionVcsWhitespaceMode) =>
+      loadFromRepo(dir, {
+        kind: "vcs",
+        staged: false,
+        options: whitespace ? { whitespace } : {},
+      });
+
+    expect((await load()).changeset.files[0]?.isTooLarge).toBe(true);
+
+    const ignoringAll = await load("ignore-all-space");
+    expect(ignoringAll.changeset.files[0]?.isTooLarge).toBeFalsy();
+    expect(ignoringAll.changeset.files[0]?.stats).toEqual({ additions: 1, deletions: 1 });
   });
 });
 

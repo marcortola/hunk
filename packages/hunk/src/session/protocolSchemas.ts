@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { normalizeLayoutModeInput, type CliInput } from "../core/run/commandInputs";
+import {
+  normalizeLayoutModeInput,
+  WHITESPACE_MODE_VALUES,
+  type CliInput,
+} from "../core/run/commandInputs";
 import { EXPERIMENTAL_FEATURES } from "../core/run/experimental";
 import { parseExtensionReviewDescriptor } from "../core/reviewDescriptor";
 import type { ExtensionReviewDescriptor } from "../extension-api/types";
@@ -87,6 +91,7 @@ const commonOptionsSchema = z.strictObject({
   promptSaveViewPreferences: z.boolean().optional(),
   transparentBackground: z.boolean().optional(),
   colorMoved: z.boolean().optional(),
+  whitespace: z.enum(WHITESPACE_MODE_VALUES).optional(),
   extensions: z.boolean().optional(),
   extensionPaths: z.array(z.string()).optional(),
   extensionSelectionOverrides: z

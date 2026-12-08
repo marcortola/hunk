@@ -12,6 +12,7 @@ import type {
   ExtensionVcsDiffInput,
   ExtensionVcsShowInput,
   ExtensionVcsStashShowInput,
+  ExtensionVcsWhitespaceMode,
 } from "../../extension-api/types";
 import type { InstallSource } from "../install/installSource";
 import type { ExtensionSelectionOverride } from "./extensionSelection";
@@ -38,6 +39,17 @@ export const CURSOR_LINE_VALUES = ["row", "number", "off"] as const;
 export type CursorLine = (typeof CURSOR_LINE_VALUES)[number];
 export type SidebarVisibility = boolean | "auto";
 export type VcsMode = string;
+
+export const WHITESPACE_MODE_VALUES = [
+  "show",
+  "ignore-space-change",
+  "ignore-all-space",
+] as const satisfies readonly ExtensionVcsWhitespaceMode[];
+
+/** Return whether an unknown value names one of the whitespace modes a review can request. */
+export function isWhitespaceMode(value: unknown): value is ExtensionVcsWhitespaceMode {
+  return WHITESPACE_MODE_VALUES.some((mode) => mode === value);
+}
 
 export interface CommonOptions {
   mode?: LayoutMode;
@@ -75,6 +87,8 @@ export interface CommonOptions {
   promptSaveViewPreferences?: boolean;
   transparentBackground?: boolean;
   colorMoved?: boolean;
+  /** How whitespace changes count in VCS reviews; absent means `show`. */
+  whitespace?: ExtensionVcsWhitespaceMode;
   /** False only when `--no-extensions` disables user extension loading for this run. */
   extensions?: boolean;
   /** Entry paths from repeated `--extension` flags, for development and testing. */

@@ -9,6 +9,7 @@ import type {
   ExtensionVcsHistoryReviewAction,
   ExtensionVcsHistoryReviewOptions,
   ExtensionVcsWatchPlan,
+  ExtensionVcsWhitespaceMode,
 } from "../../extension-api/types";
 import type { DiffFile } from "../changeset/model";
 import type {
@@ -95,6 +96,8 @@ export interface VcsPatchResult {
   byteFetcherBuilder?: BuildDiffFileOptions["byteFetcherBuilder"];
   /** Diff files built from the result's declarative `extraFiles` entries. */
   extraFiles?: DiffFile[];
+  /** The ignore mode the adapter acknowledged applying; absent when it showed whitespace. */
+  whitespace?: Exclude<ExtensionVcsWhitespaceMode, "show">;
 }
 
 /** Complete ordered VCS capability set used throughout one session. */

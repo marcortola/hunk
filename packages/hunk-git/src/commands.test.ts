@@ -100,6 +100,32 @@ describe("git command helpers", () => {
     expect(args).toContain("color.diff.newMoved=cyan bold");
   });
 
+  test("passes Git's whitespace flag to the patch and numstat builders only when asked", () => {
+    const diffInput = makeGitInput();
+    const showInput = { kind: "show" as const, ref: "HEAD", options: {} };
+    const stashInput = { kind: "stash-show" as const, options: {} };
+
+    for (const [whitespace, flag] of [
+      ["ignore-space-change", "-b"],
+      ["ignore-all-space", "-w"],
+    ] as const) {
+      expect(buildGitDiffArgs(diffInput, [], null, whitespace)).toContain(flag);
+      expect(buildGitDiffNumstatArgs(diffInput, whitespace)).toContain(flag);
+      expect(buildGitShowArgs(showInput, null, whitespace)).toContain(flag);
+      expect(buildGitStashShowArgs(stashInput, null, whitespace)).toContain(flag);
+    }
+
+    for (const args of [
+      buildGitDiffArgs(diffInput, [], null, "show"),
+      buildGitDiffNumstatArgs(diffInput),
+      buildGitShowArgs(showInput),
+      buildGitStashShowArgs(stashInput),
+    ]) {
+      expect(args).not.toContain("-b");
+      expect(args).not.toContain("-w");
+    }
+  });
+
   test("forces byte-safe Git path quoting before stdout decoding", () => {
     expect(buildGitDiffArgs(makeGitInput())).toContain("core.quotePath=true");
   });

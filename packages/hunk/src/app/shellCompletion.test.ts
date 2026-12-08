@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CURSOR_LINE_VALUES, LAYOUT_MODE_VALUES } from "../core/run/commandInputs";
+import {
+  CURSOR_LINE_VALUES,
+  LAYOUT_MODE_VALUES,
+  WHITESPACE_MODE_VALUES,
+} from "../core/run/commandInputs";
 import { UPDATE_METHOD_VALUES } from "../core/install/selfUpdate";
 import { SESSION_AGENT_COMMAND_LIST } from "../session/agent/surface";
 import {
@@ -84,6 +88,7 @@ describe("shell completion scripts", () => {
     for (const [flag, values] of [
       ["diff --mode", LAYOUT_MODE_VALUES],
       ["diff --cursor-line", CURSOR_LINE_VALUES],
+      ["show --whitespace", WHITESPACE_MODE_VALUES],
       ["update --method", UPDATE_METHOD_VALUES],
     ] as const) {
       expect(bashScript).toContain(`' ${flag}') COMPREPLY=($(compgen -W "${values.join(" ")}"`);

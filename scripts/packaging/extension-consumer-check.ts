@@ -31,7 +31,7 @@ export interface CheckExtensionConsumerOptions {
   moduleResolutions?: readonly ("nodenext" | "bundler")[];
 }
 
-/** Compile the API-v33 file-view syntax and byte-read surface as an isolated published-package consumer. */
+/** Compile the API-v34 file-view, byte-read and whitespace surface as an isolated published-package consumer. */
 export const FILE_VIEW_SYNTAX_CONSUMER_SOURCE: ExtensionConsumerSource = {
   name: "file-view-syntax-consumer.ts",
   text: `
@@ -44,9 +44,12 @@ import type {
   ExtensionFileViewSyntaxReference,
   ExtensionStatusSpan,
   ExtensionVcsFileBytesReader,
+  ExtensionVcsPatchResult,
+  ExtensionVcsReviewOptions,
+  ExtensionVcsWhitespaceMode,
 } from "hunkdiff/extension";
 
-const apiVersion: 33 = HUNK_EXTENSION_API_VERSION;
+const apiVersion: 34 = HUNK_EXTENSION_API_VERSION;
 const document = {
   id: "generated",
   text: "const answer = 42;",
@@ -79,6 +82,10 @@ export async function readNewSideBytes(input: ExtensionFileViewInput) {
 }
 export const readFileBytes: ExtensionVcsFileBytesReader = async ({ side }) =>
   side === "old" ? { kind: "too-large", maxBytes: 1 } : new Uint8Array([1]);
+export function acknowledgeWhitespace(options: ExtensionVcsReviewOptions) {
+  const applied: ExtensionVcsWhitespaceMode = options.whitespace ?? "show";
+  return { whitespace: applied } satisfies Pick<ExtensionVcsPatchResult, "whitespace">;
+}
 void apiVersion;
 void statusSpan;
 `,
