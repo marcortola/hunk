@@ -241,6 +241,7 @@ const FILE_OPTIONAL_FIELDS = [
   "agentSummary",
   "skipReason",
   "lineMoveKinds",
+  "revisionIdentity",
   "sourceIdentity",
   "sourceAttested",
 ] as const;
@@ -287,6 +288,7 @@ function isReviewFileShape(value: unknown): value is ReviewFile {
     isArrayOf(record.hunks, isHunk) &&
     record.hunks.every((hunk, index) => hunk.index === index) &&
     isString(record.contentIdentity) &&
+    (record.revisionIdentity === undefined || isString(record.revisionIdentity)) &&
     (record.sourceIdentity === undefined || isString(record.sourceIdentity)) &&
     (record.sourceAttested === undefined || typeof record.sourceAttested === "boolean")
   );

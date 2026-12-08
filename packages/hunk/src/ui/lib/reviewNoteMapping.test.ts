@@ -22,6 +22,9 @@ const testHunks: ReviewHunkSpan[] = [
   { additionStart: 4, additionCount: 1, deletionStart: 4, deletionCount: 1 },
 ];
 
+/** The file facts a stored live comment records, around `testHunks`. */
+const testFileFacts = { key: "alpha", contentIdentity: "content:alpha", hunks: testHunks };
+
 /** Build one diff file with a real parsed hunk and an optional source fetcher. */
 function testFile(id: string, fetcher?: ReturnType<typeof createTestSourceFetcher>) {
   return createTestDiffFile({
@@ -56,7 +59,7 @@ describe("live comment round trip", () => {
     const comment = testLiveComment();
 
     const restored = storedNoteToLiveComment(
-      liveCommentToStoredNote(comment, "alpha", testHunks).note,
+      liveCommentToStoredNote(comment, testFileFacts).note,
       comment.filePath,
     );
 
@@ -71,7 +74,7 @@ describe("live comment round trip", () => {
   });
 
   test("classifies the note once, at the boundary", () => {
-    const stored = liveCommentToStoredNote(testLiveComment(), "alpha", testHunks);
+    const stored = liveCommentToStoredNote(testLiveComment(), testFileFacts);
 
     expect(stored.note.source).toBe("agent");
     expect(stored.note.originalSource).toBe("mcp");
@@ -151,7 +154,7 @@ describe("groupStoredNotesByFileId", () => {
 
   test("keeps stored order within one file", () => {
     const notes = ["mcp:1", "mcp:2"].map((id) =>
-      liveCommentToStoredNote({ ...testLiveComment(), id }, "alpha", testHunks),
+      liveCommentToStoredNote({ ...testLiveComment(), id }, testFileFacts),
     );
 
     expect(
@@ -162,9 +165,12 @@ describe("groupStoredNotesByFileId", () => {
   });
 
   test("drops notes whose file left the review, and orphaned anchors", () => {
-    const missingFile = liveCommentToStoredNote(testLiveComment(), "gone", testHunks);
+    const missingFile = liveCommentToStoredNote(testLiveComment(), {
+      ...testFileFacts,
+      key: "gone",
+    });
     const orphaned = {
-      ...liveCommentToStoredNote(testLiveComment(), "alpha", testHunks),
+      ...liveCommentToStoredNote(testLiveComment(), testFileFacts),
       resolution: "orphaned" as const,
     };
 

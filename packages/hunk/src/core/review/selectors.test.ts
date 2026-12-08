@@ -5,9 +5,12 @@ import {
 } from "../../../../../test/helpers/review-store-helpers";
 import { createTestReviewFile } from "../../../../../test/helpers/review-store-helpers";
 import { reduceReviewState } from "./reducer";
+import type { ReviewFile } from "./types";
 import {
   isReviewGapExpanded,
-  reviewFileKeysWithRetiredContent,
+  remapReviewSelectionForBasisChange,
+  reviewFileKeysWithRetiredExpansion,
+  reviewFileKeysWithRetiredSource,
   reviewFileMatchesFilter,
   selectActiveEditableReviewNoteId,
   selectActiveReplyableReviewNoteId,
@@ -42,8 +45,8 @@ describe("file selectors", () => {
   });
 });
 
-describe("reviewFileKeysWithRetiredContent", () => {
-  test("names files that left the review or came back with different content", () => {
+describe("file retirement policies", () => {
+  test("retire source and expansion for files that left the review or changed source", () => {
     const previous = createTestReviewState([
       { key: "alpha", sourceIdentity: "source-1" },
       { key: "beta", sourceIdentity: "source-1" },
@@ -55,14 +58,214 @@ describe("reviewFileKeysWithRetiredContent", () => {
       { key: "delta" },
     ]).document;
 
-    expect([...reviewFileKeysWithRetiredContent(previous, next)]).toEqual(["beta", "gamma"]);
+    expect([...reviewFileKeysWithRetiredSource(previous, next)]).toEqual(["beta", "gamma"]);
+    expect([...reviewFileKeysWithRetiredExpansion(previous, next)]).toEqual(["beta", "gamma"]);
   });
 
-  test("retires nothing when the same content is reloaded", () => {
+  // Intent: a reload that reshapes the diff of the same blobs reads the same source, but its
+  // gap ids name positions between other hunks.
+  test("keep loaded source but retire expansion when only the diff content changed", () => {
+    const previous = createTestReviewState([
+      { key: "alpha", sourceIdentity: "source-1", contentIdentity: "content-1" },
+    ]).document;
+    const next = createTestReviewState([
+      { key: "alpha", sourceIdentity: "source-1", contentIdentity: "content-2" },
+    ]).document;
+
+    expect([...reviewFileKeysWithRetiredSource(previous, next)]).toEqual([]);
+    expect([...reviewFileKeysWithRetiredExpansion(previous, next)]).toEqual(["alpha"]);
+  });
+
+  test("retire nothing when the same content is reloaded", () => {
     const document = createTestReviewState([{ key: "alpha", sourceIdentity: "source-1" }]).document;
 
-    expect([...reviewFileKeysWithRetiredContent(document, document)]).toEqual([]);
+    expect([...reviewFileKeysWithRetiredSource(document, document)]).toEqual([]);
+    expect([...reviewFileKeysWithRetiredExpansion(document, document)]).toEqual([]);
   });
+});
+
+/**
+ * Build one file whose hunks cover the given new-side ranges, old-side ranges offset by 100 so
+ * a test can tell which side the policy read.
+ */
+function createTestRangedReviewFile(
+  ranges: ReadonlyArray<readonly [number, number]>,
+  facts: { contentIdentity: string; revisionIdentity?: string; deleted?: boolean },
+): ReviewFile {
+  const file = createTestReviewFile({
+    key: "alpha",
+    hunkCount: ranges.length,
+    contentIdentity: facts.contentIdentity,
+    ...(facts.revisionIdentity !== undefined ? { revisionIdentity: facts.revisionIdentity } : {}),
+  });
+  return {
+    ...file,
+    changeKind: facts.deleted ? "deleted" : file.changeKind,
+    hunks: file.hunks.map((hunk, index) => {
+      const [start, end] = ranges[index]!;
+      return {
+        ...hunk,
+        additionStart: start,
+        additionCount: end - start + 1,
+        deletionStart: start + 100,
+        deletionCount: end - start + 1,
+      };
+    }),
+  };
+}
+
+describe("selection remap on a basis-only reload", () => {
+  const shown = [
+    [1, 3],
+    [11, 13],
+    [21, 23],
+  ] as const;
+
+  test.each([
+    [
+      "the first hunk overlapping the selected lines",
+      1,
+      [
+        [1, 3],
+        [12, 25],
+      ],
+      1,
+    ],
+    [
+      "the nearest hunk when none overlaps",
+      2,
+      [
+        [5, 8],
+        [30, 32],
+      ],
+      1,
+    ],
+    [
+      "the earlier hunk when two are equally near",
+      1,
+      [
+        [1, 6],
+        [18, 20],
+      ],
+      0,
+    ],
+  ] as const)("moves to %s", (_case, selectedHunk, nextRanges, expectedHunk) => {
+    const previous = createTestRangedReviewFile(shown, {
+      contentIdentity: "content:shown",
+      revisionIdentity: "revision:1",
+    });
+    const next = createTestRangedReviewFile(nextRanges, {
+      contentIdentity: "content:ignored",
+      revisionIdentity: "revision:1",
+    });
+
+    expect(
+      remapReviewSelectionForBasisChange(
+        {
+          document: { files: [previous] },
+          selection: { fileKey: "alpha", hunkIndex: selectedHunk },
+        },
+        { files: [next] },
+      ),
+    ).toEqual({ fileKey: "alpha", hunkIndex: expectedHunk });
+  });
+
+  test("reads a deleted file's lines on the old side", () => {
+    const previous = createTestRangedReviewFile(shown, {
+      contentIdentity: "content:shown",
+      revisionIdentity: "revision:1",
+      deleted: true,
+    });
+    const reshaped = createTestRangedReviewFile(
+      [
+        [1, 3],
+        [50, 52],
+      ],
+      {
+        contentIdentity: "content:ignored",
+        revisionIdentity: "revision:1",
+        deleted: true,
+      },
+    );
+    // The new side points at the first hunk; the old side, which a deleted file has, at the second.
+    const [first, second] = reshaped.hunks;
+    const next = {
+      ...reshaped,
+      hunks: [
+        { ...first!, deletionStart: 150 },
+        { ...second!, deletionStart: 101 },
+      ],
+    };
+
+    expect(
+      remapReviewSelectionForBasisChange(
+        { document: { files: [previous] }, selection: { fileKey: "alpha", hunkIndex: 0 } },
+        { files: [next] },
+      ),
+    ).toEqual({ fileKey: "alpha", hunkIndex: 1 });
+  });
+
+  test.each([
+    [
+      "the blobs changed",
+      "revision:2",
+      "content:ignored",
+      [
+        [1, 3],
+        [12, 25],
+      ],
+      1,
+    ],
+    [
+      "the revision is unknown",
+      undefined,
+      "content:ignored",
+      [
+        [1, 3],
+        [12, 25],
+      ],
+      1,
+    ],
+    [
+      "the diff is unchanged",
+      "revision:1",
+      "content:shown",
+      [
+        [1, 3],
+        [12, 25],
+      ],
+      1,
+    ],
+    ["the file has no hunks left", "revision:1", "content:ignored", [], 1],
+    [
+      "the selected hunk did not exist",
+      "revision:1",
+      "content:ignored",
+      [
+        [1, 3],
+        [12, 25],
+      ],
+      7,
+    ],
+  ] as const)(
+    "keeps the selection when %s",
+    (_case, revisionIdentity, contentIdentity, nextRanges, selectedHunk) => {
+      const previous = createTestRangedReviewFile(shown, {
+        contentIdentity: "content:shown",
+        revisionIdentity: "revision:1",
+      });
+      const next = createTestRangedReviewFile(nextRanges, {
+        contentIdentity,
+        ...(revisionIdentity !== undefined ? { revisionIdentity } : {}),
+      });
+      const state = {
+        document: { files: [previous] },
+        selection: { fileKey: "alpha", hunkIndex: selectedHunk },
+      };
+
+      expect(remapReviewSelectionForBasisChange(state, { files: [next] })).toBe(state.selection);
+    },
+  );
 });
 
 describe("expansion selectors", () => {

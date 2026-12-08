@@ -11,6 +11,7 @@
  * browser bundle without a hashing runtime. Wire-integrity digests belong beside the
  * transport that verifies bytes, not here.
  */
+import { isReviewSha256Digest } from "./validation";
 
 /** Four independent 32-bit FNV-1a lanes, giving a 128-bit identity from one pass. */
 const LANE_SEEDS = [0x811c9dc5, 0x01000193, 0x9e3779b9, 0x85ebca6b] as const;
@@ -118,9 +119,69 @@ export function reviewFileKey(input: ReviewFileKeyInput) {
   ])}`;
 }
 
+/** A full SHA-1 Git object id, in canonical lowercase. */
+const FULL_SHA1_OBJECT_ID = /^[0-9a-f]{40}$/;
+
+/**
+ * Whether a lowercased id names a whole Git object: SHA-1, or SHA-256, which has the canonical
+ * digest form. An abbreviated id is too weak to vouch for a blob.
+ */
+function isFullObjectId(id: string) {
+  return FULL_SHA1_OBJECT_ID.test(id) || isReviewSha256Digest(id);
+}
+
+/** The all-zero object id Git writes for the side of a change that does not exist. */
+const ABSENT_OBJECT_ID = /^0+$/;
+
+export interface ReviewRevisionIdentityInput {
+  path: string;
+  previousPath?: string;
+  /** The file's change kind; it says which side, if any, legitimately carries a zero id. */
+  changeKind: string;
+  /** The old-side blob id the producer's patch or extra file declared. */
+  oldObjectId?: string;
+  /** The new-side blob id the producer's patch or extra file declared. */
+  newObjectId?: string;
+}
+
+/**
+ * Identify the two blobs one reviewed file compares, or return `undefined` when they are unknown.
+ *
+ * Two projections of the same file share this identity exactly when they compare the same old
+ * and new blobs under the same paths, however their diffs were shaped: ignoring whitespace or
+ * changing the context width reshapes hunks and keeps it, while an edit changes a blob id and
+ * with it this identity. It is known only when both ids are full-length hex of one width, and
+ * ids compare case-insensitively. An all-zero id is accepted only on the side the change kind
+ * says is absent (the old side of a new file, the new side of a deleted one), so a producer
+ * that zeroes an id it never computed yields no identity rather than a false match; an absent
+ * side's id may also be left out. Modes are left out: a mode-only change keeps both blobs.
+ */
+export function reviewRevisionIdentity(input: ReviewRevisionIdentityInput): string | undefined {
+  const oldAbsent = input.changeKind === "new";
+  const newAbsent = input.changeKind === "deleted";
+  const presentId = (oldAbsent ? input.newObjectId : input.oldObjectId)?.toLowerCase();
+  if (presentId === undefined) return undefined;
+
+  // An extra file may leave the absent side's id out; Git's patch writes it as zeros.
+  const absentId = "0".repeat(presentId.length);
+  const oldId = input.oldObjectId?.toLowerCase() ?? (oldAbsent ? absentId : undefined);
+  const newId = input.newObjectId?.toLowerCase() ?? (newAbsent ? absentId : undefined);
+  if (oldId === undefined || newId === undefined || oldId.length !== newId.length) {
+    return undefined;
+  }
+  if (!isFullObjectId(oldId) || !isFullObjectId(newId)) return undefined;
+  if (ABSENT_OBJECT_ID.test(oldId) !== oldAbsent || ABSENT_OBJECT_ID.test(newId) !== newAbsent) {
+    return undefined;
+  }
+
+  return `revision:${reviewContentDigest([input.previousPath ?? "", input.path, oldId, newId])}`;
+}
+
 export interface ReviewSourceIdentityInput {
   path: string;
   contentIdentity: string;
+  /** The file's revision identity when known; it takes the place of `contentIdentity`. */
+  revisionIdentity?: string;
   /** The fetcher's own identity when it has one; absent means "unversioned reader". */
   fetcherCacheKey?: string;
 }
@@ -128,15 +189,17 @@ export interface ReviewSourceIdentityInput {
 /**
  * Identity of the full source text backing one file's expandable gaps.
  *
- * Expansion results and loaded source survive a reload only while this is unchanged. It
- * folds in the file's content identity because a patch that changed means the surrounding
- * source did too, and the fetcher's own cache key because a reader may address a
- * different snapshot of source that the patch alone cannot distinguish.
+ * Loaded source survives a reload only while this is unchanged. It folds in the file's
+ * revision identity when known, because the source text is a fact of the compared blobs and a
+ * reload that only reshaped the diff reads the same text. Without one it folds in the content
+ * identity, because a patch that changed may mean the surrounding source did too. It also folds
+ * in the fetcher's own cache key because a reader may address a different snapshot of source
+ * that the patch alone cannot distinguish.
  */
 export function reviewSourceIdentity(input: ReviewSourceIdentityInput) {
   return `source:${reviewContentDigest([
     input.path,
-    input.contentIdentity,
+    input.revisionIdentity ?? input.contentIdentity,
     input.fetcherCacheKey ?? "",
   ])}`;
 }

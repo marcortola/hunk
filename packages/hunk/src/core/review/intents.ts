@@ -48,6 +48,7 @@ import {
   reviewFileLevelNoteRefusal,
   type ReviewFileLevelNoteRefusalKind,
   reviewFileHasHunks,
+  reviewNoteCreationBasis,
   reviewNotePlacement,
   type ReviewDraftNote,
   type ReviewRevealRequest,
@@ -782,6 +783,9 @@ function planUserNoteCreation(state: ReviewState, facts: ReviewIntentFacts): Rev
     );
   }
 
+  const anchor = parent
+    ? parent.note.anchor
+    : (draft.anchor ?? reviewLineAnchor(file.hunks, draft));
   const note: ReviewStoredNote = {
     note: {
       id: noteId,
@@ -789,13 +793,14 @@ function planUserNoteCreation(state: ReviewState, facts: ReviewIntentFacts): Rev
       source: "user",
       originalSource: "user",
       fileKey: file.key,
-      anchor: parent ? parent.note.anchor : (draft.anchor ?? reviewLineAnchor(file.hunks, draft)),
+      anchor,
       summary: draft.body.trim(),
       author: "user",
       createdAt: requireFact(facts.timestamp, "timestamp"),
       editable: true,
     },
     resolution: parent?.resolution ?? "active",
+    creationBasis: reviewNoteCreationBasis(file, anchor, parent),
   };
   if (!reviewNoteWithinSizeLimit(note.note)) {
     throw new ReviewIntentPlanningError(
@@ -942,6 +947,7 @@ function planDirectUserNote(
       editable: true,
     },
     resolution: parent?.resolution ?? "active",
+    creationBasis: reviewNoteCreationBasis(file, anchor, parent),
   };
   if (!reviewNoteWithinSizeLimit(note.note)) {
     throw new ReviewIntentPlanningError(

@@ -6,6 +6,11 @@
  * this resolver placed through its fallback is not silently dropped by a consumer that
  * re-derives placement (`docs/browser-review-seam-audit.md`, D3/B8).
  *
+ * A note's coordinates are never rewritten. When a reload changes only the diff basis — the
+ * same blobs shown with different hunks, as ignoring whitespace does — its ownership follows
+ * the new geometry through this resolver, and returns to the recorded ownership once the
+ * basis the note was made on comes back (`reconcileStoredReviewNote` in `state.ts`).
+ *
  * Resolution is permissive: an imported note may name a line the current patch no longer
  * shows, and losing it entirely would be worse than hanging it from the nearest real hunk.
  * Callers that must reject an unbacked target validate before anchoring rather than

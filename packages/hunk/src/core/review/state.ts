@@ -11,8 +11,10 @@
  * they read, so "which notes are visible" or "where does a note hang" gets one named
  * answer instead of an inline conditional per consumer.
  */
+import { resolveReviewNoteAnchor, reviewGapOwnerHunkIndex } from "./anchors";
 import type {
   ReviewDocument,
+  ReviewFile,
   ReviewLineAddress,
   ReviewNote,
   ReviewRangeAnchor,
@@ -21,10 +23,72 @@ import type {
 
 export type ReviewNoteResolution = "active" | "stale" | "orphaned";
 
+/** The hunk ownership one anchor records: which hunk renders it and which hunks it touches. */
+export type ReviewNoteOwnership = Pick<
+  ReviewRangeAnchor,
+  "ownerHunkIndex" | "intersectingHunkIndices"
+>;
+
+/**
+ * The diff a stored note was anchored against when it was stored, and the ownership it had
+ * there. A reload that brings that exact diff back restores this ownership, so toggling a
+ * diff basis away and back returns every note to the hunk it was written on.
+ */
+export interface ReviewNoteCreationBasis extends ReviewNoteOwnership {
+  contentIdentity: string;
+}
+
 /** One mutable note plus the reconciliation verdict its latest anchor check produced. */
 export interface ReviewStoredNote {
   note: ReviewNote;
   resolution: ReviewNoteResolution;
+  /**
+   * Session-local record of the diff the note was stored against. Shared state, snapshots,
+   * and wire formats project notes field by field and leave it out; a note without one
+   * (restored from elsewhere) follows geometry on a reload that changed only the diff basis.
+   */
+  creationBasis?: ReviewNoteCreationBasis;
+}
+
+/** Copy one anchor's ownership, so a stored basis never aliases a live anchor's arrays. */
+function copyReviewNoteOwnership(ownership: ReviewNoteOwnership): ReviewNoteOwnership {
+  return {
+    ...(ownership.ownerHunkIndex !== undefined ? { ownerHunkIndex: ownership.ownerHunkIndex } : {}),
+    intersectingHunkIndices: [...ownership.intersectingHunkIndices],
+  };
+}
+
+/**
+ * Record the diff and ownership a note is being stored against.
+ *
+ * A reply shares its parent's anchor and so shares its parent's basis when the parent has one,
+ * so every reload places the whole thread under one hunk.
+ */
+export function reviewNoteCreationBasis(
+  file: Pick<ReviewFile, "contentIdentity">,
+  anchor: ReviewRangeAnchor,
+  parent?: Pick<ReviewStoredNote, "creationBasis">,
+): ReviewNoteCreationBasis {
+  return (
+    parent?.creationBasis ?? {
+      contentIdentity: file.contentIdentity,
+      ...copyReviewNoteOwnership(anchor),
+    }
+  );
+}
+
+/**
+ * Whether two projections of one file compare the same blobs, so whatever differs between
+ * them is only the diff basis (whitespace handling, context width). False whenever either
+ * revision is unknown: without blob ids, a different diff may be a real edit.
+ */
+export function reviewFileRevisionsEqual(
+  previous: Pick<ReviewFile, "revisionIdentity">,
+  next: Pick<ReviewFile, "revisionIdentity">,
+) {
+  return (
+    previous.revisionIdentity !== undefined && previous.revisionIdentity === next.revisionIdentity
+  );
 }
 
 /**
@@ -40,17 +104,114 @@ export function isRenderableStoredReviewNote(entry: ReviewStoredNote) {
 /**
  * Decide one stored note's resolution after a reload replaced the document.
  *
- * A note whose file came back with different content is marked stale, whether or not the
- * hunk it hangs from still exists; the mark labels the note for surfaces that show it and
- * never hides or moves it. A note whose file content is unchanged, or whose file is absent
- * from the new document, keeps its verdict, so a later reload that brings the file back
- * shows the note again, as the terminal always has. The anchor itself is never rewritten.
+ * A note whose file came back with a real edit is marked stale, whether or not the hunk it
+ * hangs from still exists; the mark labels the note for surfaces that show it and never hides
+ * or moves it. A note whose file content is unchanged, or whose file is absent from the new
+ * document, keeps its verdict, so a later reload that brings the file back shows the note
+ * again, as the terminal always has. A reload that changed only the diff basis is not a real
+ * edit and never reaches this policy (`reconcileStoredReviewNote`). Coordinates are never
+ * rewritten.
  */
 export function reconcileReviewNoteResolution(
   entry: ReviewStoredNote,
   contentChanged: boolean,
 ): ReviewNoteResolution {
   return contentChanged && entry.resolution === "active" ? "stale" : entry.resolution;
+}
+
+/** The line a note re-derives its gap owner from: its preferred line, else its first range. */
+function reviewNoteReferenceLine(anchor: ReviewRangeAnchor): ReviewLineAddress | undefined {
+  if (anchor.preferred) return anchor.preferred;
+  if (anchor.newRange) return { side: "new", line: anchor.newRange[0] };
+  if (anchor.oldRange) return { side: "old", line: anchor.oldRange[0] };
+  return undefined;
+}
+
+/**
+ * Decide which hunks own one stored note after a reload replaced its file.
+ *
+ * Coordinates are never rewritten; ownership follows geometry when only the diff basis
+ * changed. A file that came back with the diff the note was stored against restores the
+ * stored ownership exactly. A file whose blobs are unchanged but whose hunks were reshaped
+ * (`reviewFileRevisionsEqual`) re-derives ownership from the note's ranges and preferred line,
+ * falling back to the hunk that owns the gap the line now sits in; a file left with no hunks
+ * keeps the stored ownership, so its notes hang beneath the file row and find their hunk again
+ * when hunks return. Any other reload keeps the stored ownership, as before.
+ */
+export function reconcileReviewNoteOwnership(
+  entry: ReviewStoredNote,
+  previous: Pick<ReviewFile, "revisionIdentity"> | undefined,
+  next: Pick<ReviewFile, "contentIdentity" | "revisionIdentity" | "hunks">,
+): ReviewNoteOwnership {
+  const anchor = entry.note.anchor;
+  if (entry.creationBasis?.contentIdentity === next.contentIdentity) {
+    return copyReviewNoteOwnership(entry.creationBasis);
+  }
+  if (!previous || !reviewFileRevisionsEqual(previous, next) || !reviewFileHasHunks(next)) {
+    return anchor;
+  }
+
+  const reference = reviewNoteReferenceLine(anchor);
+  const gapOwner =
+    reference === undefined
+      ? undefined
+      : reviewGapOwnerHunkIndex(next.hunks, reference.side, reference.line);
+  return resolveReviewNoteAnchor(next.hunks, {
+    ...(anchor.oldRange ? { oldRange: anchor.oldRange } : {}),
+    ...(anchor.newRange ? { newRange: anchor.newRange } : {}),
+    ...(anchor.preferred ? { preferred: anchor.preferred } : {}),
+    ...(gapOwner !== undefined ? { fallbackOwnerHunkIndex: gapOwner } : {}),
+  });
+}
+
+/** Compare two ownership records by value. */
+function reviewNoteOwnershipEqual(left: ReviewNoteOwnership, right: ReviewNoteOwnership) {
+  return (
+    left.ownerHunkIndex === right.ownerHunkIndex &&
+    left.intersectingHunkIndices.length === right.intersectingHunkIndices.length &&
+    left.intersectingHunkIndices.every((index, at) => right.intersectingHunkIndices[at] === index)
+  );
+}
+
+/**
+ * Reconcile one stored note against its file's previous and next projection.
+ *
+ * A note whose file is gone keeps everything, so a reload that brings the file back shows it
+ * again. A reload that brings back the note's stored diff, or changes only the diff basis,
+ * keeps the verdict and updates ownership (`reconcileReviewNoteOwnership`). Any other reload
+ * keeps ownership and applies `reconcileReviewNoteResolution`. Returns the same entry when
+ * nothing changed, so an unchanged reload keeps its note lists by identity.
+ */
+export function reconcileStoredReviewNote(
+  entry: ReviewStoredNote,
+  previous: ReviewFile | undefined,
+  next: ReviewFile | undefined,
+): ReviewStoredNote {
+  if (!next) return entry;
+
+  const basisOnly =
+    entry.creationBasis?.contentIdentity === next.contentIdentity ||
+    (previous !== undefined && reviewFileRevisionsEqual(previous, next));
+  const resolution = basisOnly
+    ? entry.resolution
+    : reconcileReviewNoteResolution(
+        entry,
+        previous !== undefined && previous.contentIdentity !== next.contentIdentity,
+      );
+  const ownership = reconcileReviewNoteOwnership(entry, previous, next);
+  const ownershipChanged = !reviewNoteOwnershipEqual(entry.note.anchor, ownership);
+  if (resolution === entry.resolution && !ownershipChanged) return entry;
+
+  if (!ownershipChanged) return { ...entry, resolution };
+
+  // Only the ownership fields change; ranges and the preferred line stay as written.
+  const anchor: ReviewRangeAnchor = {
+    ...entry.note.anchor,
+    intersectingHunkIndices: [...ownership.intersectingHunkIndices],
+  };
+  if (ownership.ownerHunkIndex === undefined) delete anchor.ownerHunkIndex;
+  else anchor.ownerHunkIndex = ownership.ownerHunkIndex;
+  return { ...entry, resolution, note: { ...entry.note, anchor } };
 }
 
 /**

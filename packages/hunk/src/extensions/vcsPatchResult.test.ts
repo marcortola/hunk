@@ -1,11 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { toInternalVcsPatchResult } from "./vcsPatchResult";
 import { HunkExtensionUserError } from "../extension-api/types";
+import {
+  createTestBasisDocument,
+  TEST_BASIS_NEW_OBJECT_ID,
+  TEST_BASIS_OLD_OBJECT_ID,
+  TEST_BASIS_PATH,
+} from "../../../../test/helpers/review-basis-helpers";
 import { HunkUserError, toUserFacingError } from "../core/run/errors";
 import { SourceTextTooLargeError } from "../core/changeset/fileSource";
 import { extractHunk } from "../core/patch/hunk";
 import { parseCanonicalReviewFile } from "../core/review/canonicalFile";
 import { projectReviewDocument } from "../core/review/document";
+import { planReviewIntent } from "../core/review/intents";
+import { reduceReviewState } from "../core/review/reducer";
+import { createInitialReviewState, reviewNotePlacement } from "../core/review/state";
 import { toInternalVcsAdapter } from "./runExtension";
 import type {
   ExtensionVcsFileSourceRequest,
@@ -492,6 +501,80 @@ describe("published extra files", () => {
     // The id was escaped, so it opened no hunk a copy or a search could pick up.
     expect(extractHunk(file.patch, 0)).toBeUndefined();
     expect(acceptedAfterTransport(file)).toBe(true);
+  });
+
+  // Intent: the revision names the blobs, not how their diff is shown, so the same change
+  // published as a patch file or, once whitespace is ignored, as a whitespace-only extra is the
+  // same revision. Modes are not part of it.
+  test("give a whitespace-only extra the revision of the same file shown as a patch", () => {
+    const shown = createTestBasisDocument("show").files[0]!;
+    const extra = projectTestSkippedFile({
+      path: TEST_BASIS_PATH,
+      reason: "whitespace-only",
+      oldObjectId: TEST_BASIS_OLD_OBJECT_ID,
+      newObjectId: TEST_BASIS_NEW_OBJECT_ID,
+    });
+    const abbreviated = projectTestSkippedFile({
+      path: TEST_BASIS_PATH,
+      reason: "whitespace-only",
+      oldObjectId: TEST_BASIS_OLD_OBJECT_ID.slice(0, 7),
+      newObjectId: TEST_BASIS_NEW_OBJECT_ID.slice(0, 7),
+    });
+
+    expect(extra.key).toBe(shown.key);
+    expect(extra.revisionIdentity).toBeDefined();
+    expect(extra.revisionIdentity).toBe(shown.revisionIdentity);
+    expect(extra.contentIdentity).not.toBe(shown.contentIdentity);
+    expect(abbreviated.revisionIdentity).toBeUndefined();
+    expect(acceptedAfterTransport(extra)).toBe(true);
+  });
+
+  test("keep notes active beneath the placeholder when a file becomes a whitespace-only extra", () => {
+    const shownDocument = createTestBasisDocument("show");
+    const fileKey = shownDocument.files[0]!.key;
+    const shown = planReviewIntent(
+      createInitialReviewState(shownDocument),
+      {
+        type: "notes/add-user",
+        fileKey,
+        hunkIndex: 0,
+        target: { side: "new", line: 3 },
+        body: "re-indented",
+      },
+      { noteId: "user:1", timestamp: "2024-01-01T00:00:00.000Z" },
+    ).actions.reduce(reduceReviewState, createInitialReviewState(shownDocument));
+    const extraDocument = projectReviewDocument(
+      toInternalVcsPatchResult(
+        baseResult({
+          extraFiles: [
+            {
+              kind: "skipped",
+              path: TEST_BASIS_PATH,
+              reason: "whitespace-only",
+              oldObjectId: TEST_BASIS_OLD_OBJECT_ID,
+              newObjectId: TEST_BASIS_NEW_OBJECT_ID,
+            },
+          ],
+        }),
+      ).extraFiles ?? [],
+      { sourceLabel: "/repo" },
+    );
+
+    const skipped = reduceReviewState(shown, {
+      type: "document/reconcile",
+      document: extraDocument,
+    });
+    const restored = reduceReviewState(skipped, {
+      type: "document/reconcile",
+      document: shownDocument,
+    });
+
+    const [entry] = skipped.userNotes;
+    expect(entry?.resolution).toBe("active");
+    expect(entry && reviewNotePlacement(entry.note, skipped.document.files[0]!)).toEqual({
+      kind: "file",
+    });
+    expect(restored.userNotes).toEqual(shown.userNotes);
   });
 });
 

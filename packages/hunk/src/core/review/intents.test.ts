@@ -366,6 +366,11 @@ describe("user note creation", () => {
           editable: true,
         },
         resolution: "active",
+        creationBasis: {
+          contentIdentity: "content:alpha",
+          ownerHunkIndex: 1,
+          intersectingHunkIndices: [1],
+        },
       },
     });
     expect(plan.actions.map((action) => action.type)).toEqual(["draft/save"]);

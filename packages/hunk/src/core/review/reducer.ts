@@ -11,12 +11,16 @@ import { reviewLineCoveredByHunks, reviewRangeTargetCoverageIssue } from "./geom
 import { clamp } from "./navigation";
 import {
   isReviewNoteWithinClearScope,
-  reviewFileKeysWithRetiredContent,
+  remapReviewSelectionForBasisChange,
+  reviewFileKeysWithRetiredExpansion,
+  reviewFileKeysWithRetiredSource,
   selectReviewFileByKey,
 } from "./selectors";
 import {
   applyReviewRevealRequest,
-  reconcileReviewNoteResolution,
+  reconcileStoredReviewNote,
+  reviewFileHasHunks,
+  reviewFileRevisionsEqual,
   reviewRevealIntentsEqual,
   type ReviewDraftNote,
   type ReviewSourceStatus,
@@ -49,7 +53,14 @@ function withoutNote(notes: ReviewStoredNote[], noteId: string) {
   return next;
 }
 
-/** Preserve and re-resolve a draft only while its addressed content still exists. */
+/**
+ * Preserve and re-resolve a draft only while its addressed content still exists.
+ *
+ * A draft survives a reload that kept its file's content, or that changed only the diff
+ * basis of the same blobs (`reviewFileRevisionsEqual`); it is re-resolved against the new
+ * hunks and dropped when its target is no longer addressable there, a line draft on a file
+ * left without hunks included. A real edit drops it.
+ */
 function reconcileDraftNote(
   state: ReviewState,
   document: ReviewState["document"],
@@ -58,7 +69,13 @@ function reconcileDraftNote(
   if (!draft) return null;
   const previousFile = state.document.files.find((file) => file.key === draft.fileKey);
   const file = document.files.find((candidate) => candidate.key === draft.fileKey);
-  if (!previousFile || !file || previousFile.contentIdentity !== file.contentIdentity) return null;
+  if (!previousFile || !file) return null;
+  if (
+    previousFile.contentIdentity !== file.contentIdentity &&
+    !reviewFileRevisionsEqual(previousFile, file)
+  ) {
+    return null;
+  }
 
   const oldRange = draft.anchor?.oldRange;
   const newRange = draft.anchor?.newRange;
@@ -81,7 +98,10 @@ function reconcileDraftNote(
         return null;
       }
     }
-    if (!file.hunks[draft.hunkIndex]) return null;
+    // Under the same diff the draft's hunk must still exist; a reshaped diff renumbers its
+    // hunks, so there only the line decides, and a file left without hunks takes no draft.
+    const basisChanged = previousFile.contentIdentity !== file.contentIdentity;
+    if (basisChanged ? !reviewFileHasHunks(file) : !file.hunks[draft.hunkIndex]) return null;
     const fallbackOwnerHunkIndex = reviewGapOwnerHunkIndex(file.hunks, draft.side, draft.line);
     if (fallbackOwnerHunkIndex === undefined) return null;
     const anchor = reviewLineAnchor(file.hunks, {
@@ -90,7 +110,24 @@ function reconcileDraftNote(
       line: draft.line,
     });
     if (anchor.ownerHunkIndex === undefined) return null;
-    return { ...draft, targetKind: "line", hunkIndex: anchor.ownerHunkIndex, anchor };
+    // A line the reshaped diff moved into a gap is now an expanded line, read from the same
+    // blobs; recording that source keeps the draft alive through the reload that reshapes back.
+    const becameExpandedLine =
+      !draft.expandedLineSource && !reviewLineCoveredByHunks(file.hunks, draft.side, draft.line);
+    return {
+      ...draft,
+      targetKind: "line",
+      hunkIndex: anchor.ownerHunkIndex,
+      anchor,
+      ...(becameExpandedLine
+        ? {
+            expandedLineSource: {
+              ...(file.sourceIdentity !== undefined ? { sourceIdentity: file.sourceIdentity } : {}),
+              sourceAttested: file.sourceAttested === true,
+            },
+          }
+        : {}),
+    };
   }
 
   const preferred = draft.anchor?.preferred ?? { side: draft.side, line: draft.line };
@@ -125,21 +162,24 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       if (action.document === state.document) {
         return state;
       }
-      // Selection reconciliation is not done here: which file becomes selected when the
-      // current one disappears depends on the consumer's visible stream, so consumers
-      // dispatch the follow-up selection they want.
-      const retired = reviewFileKeysWithRetiredContent(state.document, action.document);
-      const expandedGaps = state.expandedGaps.filter((gap) => !retired.has(gap.fileKey));
+      // Which file becomes selected when the current one disappears depends on the consumer's
+      // visible stream, so consumers dispatch the follow-up selection they want. Only a
+      // selected file whose diff basis changed is remapped here, onto the hunk showing the
+      // lines the reviewer had selected.
+      const selection = remapReviewSelectionForBasisChange(state, action.document);
+      const retiredExpansion = reviewFileKeysWithRetiredExpansion(state.document, action.document);
+      const expandedGaps = state.expandedGaps.filter((gap) => !retiredExpansion.has(gap.fileKey));
       // Loaded text is a cache of what a reader returned, not a fact of the diff: it
       // survives a reload only when the file's reader attested its snapshot. Unattested
       // text is dropped so an open gap refetches instead of rendering lines the source
       // may no longer contain; the gap itself stays open either way.
+      const retiredSource = reviewFileKeysWithRetiredSource(state.document, action.document);
       const attested = new Set(
         action.document.files.filter((file) => file.sourceAttested).map((file) => file.key),
       );
       const sourceStatusByFileKey = Object.fromEntries(
         Object.entries(state.sourceStatusByFileKey).filter(
-          ([fileKey]) => !retired.has(fileKey) && attested.has(fileKey),
+          ([fileKey]) => !retiredSource.has(fileKey) && attested.has(fileKey),
         ),
       );
       const draftNote = reconcileDraftNote(state, action.document);
@@ -155,23 +195,21 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
             ),
           )
         : undefined;
-      // Stored notes keep their anchors; only their resolution follows the new content.
-      const previousIdentity = new Map(
-        state.document.files.map((file) => [file.key, file.contentIdentity] as const),
-      );
+      // Stored notes keep their coordinates; their verdict follows real edits and their
+      // ownership follows geometry when only the diff basis changed.
+      const previousByKey = new Map(state.document.files.map((file) => [file.key, file] as const));
+      const nextByKey = new Map(action.document.files.map((file) => [file.key, file] as const));
       const reconcileNotes = (notes: ReviewStoredNote[]) => {
         let changed = false;
         const next = notes.map((entry) => {
           const fileKey = entry.note.fileKey;
-          // A file returning after a reload without it is not known to have changed.
-          const contentChanged =
-            previousIdentity.has(fileKey) &&
-            identityByKey.has(fileKey) &&
-            previousIdentity.get(fileKey) !== identityByKey.get(fileKey);
-          const resolution = reconcileReviewNoteResolution(entry, contentChanged);
-          if (resolution === entry.resolution) return entry;
-          changed = true;
-          return { ...entry, resolution };
+          const reconciled = reconcileStoredReviewNote(
+            entry,
+            previousByKey.get(fileKey),
+            nextByKey.get(fileKey),
+          );
+          if (reconciled !== entry) changed = true;
+          return reconciled;
         });
         return changed ? next : notes;
       };
@@ -180,6 +218,7 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       return {
         ...state,
         document: action.document,
+        selection,
         draftNote,
         expandedGaps,
         sourceStatusByFileKey,

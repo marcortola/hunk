@@ -10,6 +10,7 @@ import {
 import {
   reviewFileLevelNoteRefusal,
   reviewFileHasHunks,
+  reviewNoteCreationBasis,
   type ReviewStoredNote,
 } from "./review/state";
 
@@ -161,21 +162,26 @@ export function buildLiveComment(
   };
 }
 
-/** Store one agent-authored live comment as a semantic review note. */
+/**
+ * Store one agent-authored live comment as a semantic review note.
+ *
+ * The note records the file content it was anchored against (`reviewNoteCreationBasis`); a
+ * reply takes its parent's anchor, verdict, and basis, so the thread stays together.
+ */
 export function liveCommentToStoredNote(
   comment: LiveComment,
-  fileKey: string,
-  hunks: readonly ReviewHunkSpan[],
+  file: { key: string; contentIdentity: string; hunks: readonly ReviewHunkSpan[] },
   replyParent?: ReviewStoredNote,
 ): ReviewStoredNote {
+  const anchor = replyParent ? replyParent.note.anchor : reviewLineAnchor(file.hunks, comment);
   return {
     note: {
       id: comment.id,
       ...(replyParent ? { parentId: replyParent.note.id } : {}),
       source: reviewNoteSource(comment),
       originalSource: comment.source,
-      fileKey,
-      anchor: replyParent ? replyParent.note.anchor : reviewLineAnchor(hunks, comment),
+      fileKey: file.key,
+      anchor,
       summary: comment.summary,
       rationale: comment.rationale,
       markup: comment.markup,
@@ -188,5 +194,6 @@ export function liveCommentToStoredNote(
       confidence: comment.confidence,
     },
     resolution: replyParent?.resolution ?? "active",
+    creationBasis: reviewNoteCreationBasis(file, anchor, replyParent),
   };
 }

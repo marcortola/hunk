@@ -13,12 +13,13 @@ import {
   reviewLeadingGap,
   reviewTrailingGap,
 } from "./expansion";
-import { reviewCanonicalHunkLine } from "./geometry";
+import { reviewCanonicalHunkLine, reviewHunkRange } from "./geometry";
 import { REVIEW_FILE_JUMP_HUNK_INDEX, type ReviewNavigationFile } from "./navigation";
 import {
   isRenderableStoredReviewNote,
   reviewNoteAnchorLine,
   reviewFileHasHunks,
+  reviewFileRevisionsEqual,
   reviewFileLevelNoteRefusal,
   reviewNoteOwnerHunkIndex,
   reviewNotePlacement,
@@ -63,25 +64,60 @@ export function isReviewNoteWithinClearScope(entry: ReviewStoredNote, fileKey?: 
   return fileKey === undefined || entry.note.fileKey === fileKey;
 }
 
-/**
- * Content-retirement policy: which files' content-derived state a new document voids.
- *
- * Expansion and loaded source text describe content, not a path. A file that disappears,
- * or that comes back backed by different source content, must not keep answering with
- * the lines the previous load produced.
- */
-export function reviewFileKeysWithRetiredContent(
+/** Keys of the previous document's files that are gone or whose replacement fails `keeps`. */
+function reviewFileKeysRetiredBy(
   previous: ReviewDocument,
   next: ReviewDocument,
+  keeps: (file: ReviewFile, replacement: ReviewFile) => boolean,
 ): ReadonlySet<string> {
   const nextByKey = new Map(next.files.map((file) => [file.key, file] as const));
   return new Set(
     previous.files
       .filter((file) => {
         const replacement = nextByKey.get(file.key);
-        return !replacement || replacement.sourceIdentity !== file.sourceIdentity;
+        return !replacement || !keeps(file, replacement);
       })
       .map((file) => file.key),
+  );
+}
+
+/**
+ * Source-retirement policy: which files' loaded source text a new document voids.
+ *
+ * Loaded text describes the source behind a file, not a path. A file that disappears, or
+ * comes back backed by different source (`sourceIdentity`), must not keep answering with the
+ * text the previous load produced. A reload that only reshaped the diff of the same blobs
+ * keeps it; whether the reader attested its snapshot is decided where the text is kept.
+ */
+export function reviewFileKeysWithRetiredSource(
+  previous: ReviewDocument,
+  next: ReviewDocument,
+): ReadonlySet<string> {
+  return reviewFileKeysRetiredBy(
+    previous,
+    next,
+    (file, replacement) => replacement.sourceIdentity === file.sourceIdentity,
+  );
+}
+
+/**
+ * Expansion-retirement policy: which files' expanded gaps a new document voids.
+ *
+ * A gap id names a position between this diff's hunks, so it outlives neither the source
+ * behind the file nor the diff that laid out its gaps: a file whose source retired, or whose
+ * content identity changed, closes every expanded gap rather than opening a different gap
+ * under the same id.
+ */
+export function reviewFileKeysWithRetiredExpansion(
+  previous: ReviewDocument,
+  next: ReviewDocument,
+): ReadonlySet<string> {
+  return reviewFileKeysRetiredBy(
+    previous,
+    next,
+    (file, replacement) =>
+      replacement.sourceIdentity === file.sourceIdentity &&
+      replacement.contentIdentity === file.contentIdentity,
   );
 }
 
@@ -200,6 +236,54 @@ export function selectNormalizedSelection(
     fileKey: file.key,
     hunkIndex: Math.min(Math.max(state.selection.hunkIndex, 0), Math.max(0, file.hunks.length - 1)),
   };
+}
+
+/**
+ * Selection-remap policy: where the selection lands when a reload reshapes the selected file's
+ * diff without changing its blobs (`reviewFileRevisionsEqual`).
+ *
+ * The hunk index alone means nothing once hunks were reshaped, so the selection moves to the
+ * first new hunk overlapping the lines the selected hunk covered, else to the hunk nearest
+ * them by line distance; on a tie the earlier hunk wins. Lines are read on the new side, the
+ * old side for a deleted file. Any other reload, a selected hunk that did not exist, or a file
+ * left without hunks keeps the selection as it was; consumers clamp it as before, and a
+ * hunkless file is selected at its file jump. Returns the same selection when nothing moves.
+ */
+export function remapReviewSelectionForBasisChange(
+  state: Pick<ReviewState, "document" | "selection">,
+  next: ReviewDocument,
+): ReviewSemanticSelection {
+  const { selection } = state;
+  const previous = selectReviewFileByKey(state, selection.fileKey);
+  const replacement = previous && next.files.find((file) => file.key === previous.key);
+  if (
+    !previous ||
+    !replacement ||
+    previous.contentIdentity === replacement.contentIdentity ||
+    !reviewFileRevisionsEqual(previous, replacement) ||
+    !reviewFileHasHunks(replacement)
+  ) {
+    return selection;
+  }
+  const selected = previous.hunks[selection.hunkIndex];
+  if (!selected) return selection;
+
+  const side = previous.changeKind === "deleted" ? "old" : "new";
+  const [start, end] = reviewHunkRange(selected, side);
+  let nearest = 0;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  replacement.hunks.forEach((hunk, index) => {
+    const [hunkStart, hunkEnd] = reviewHunkRange(hunk, side);
+    const distance = hunkEnd < start ? start - hunkEnd : hunkStart > end ? hunkStart - end : 0;
+    if (distance < nearestDistance) {
+      nearest = index;
+      nearestDistance = distance;
+    }
+  });
+
+  return nearest === selection.hunkIndex
+    ? selection
+    : { fileKey: selection.fileKey, hunkIndex: nearest };
 }
 
 /**
