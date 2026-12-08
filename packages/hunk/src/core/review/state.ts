@@ -36,6 +36,11 @@ export type ReviewNoteOwnership = Pick<
  */
 export interface ReviewNoteCreationBasis extends ReviewNoteOwnership {
   contentIdentity: string;
+  /**
+   * The blobs that diff compared, when known. A file absent from one reload that returns under
+   * another basis of the same blobs re-derives ownership from geometry against this revision.
+   */
+  revisionIdentity?: string;
 }
 
 /** One mutable note plus the reconciliation verdict its latest anchor check produced. */
@@ -65,16 +70,32 @@ function copyReviewNoteOwnership(ownership: ReviewNoteOwnership): ReviewNoteOwne
  * so every reload places the whole thread under one hunk.
  */
 export function reviewNoteCreationBasis(
-  file: Pick<ReviewFile, "contentIdentity">,
+  file: Pick<ReviewFile, "contentIdentity" | "revisionIdentity">,
   anchor: ReviewRangeAnchor,
   parent?: Pick<ReviewStoredNote, "creationBasis">,
 ): ReviewNoteCreationBasis {
   return (
     parent?.creationBasis ?? {
       contentIdentity: file.contentIdentity,
+      ...(file.revisionIdentity !== undefined ? { revisionIdentity: file.revisionIdentity } : {}),
       ...copyReviewNoteOwnership(anchor),
     }
   );
+}
+
+/**
+ * Record the source authority behind a draft line the file's hunks do not cover.
+ *
+ * An expanded-gap line is read from the file's source rather than the patch, so a draft on one
+ * survives a reload of unchanged content only while that source is provably the same.
+ */
+export function reviewExpandedLineSource(
+  file: Pick<ReviewFile, "sourceIdentity" | "sourceAttested">,
+): NonNullable<ReviewDraftNoteBase["expandedLineSource"]> {
+  return {
+    ...(file.sourceIdentity !== undefined ? { sourceIdentity: file.sourceIdentity } : {}),
+    sourceAttested: file.sourceAttested === true,
+  };
 }
 
 /**
@@ -128,40 +149,63 @@ function reviewNoteReferenceLine(anchor: ReviewRangeAnchor): ReviewLineAddress |
 }
 
 /**
- * Decide which hunks own one stored note after a reload replaced its file.
+ * Re-resolve one anchor against a file's reshaped hunks, keeping its ranges and preferred line.
  *
- * Coordinates are never rewritten; ownership follows geometry when only the diff basis
- * changed. A file that came back with the diff the note was stored against restores the
- * stored ownership exactly. A file whose blobs are unchanged but whose hunks were reshaped
- * (`reviewFileRevisionsEqual`) re-derives ownership from the note's ranges and preferred line,
- * falling back to the hunk that owns the gap the line now sits in; a file left with no hunks
- * keeps the stored ownership, so its notes hang beneath the file row and find their hunk again
- * when hunks return. Any other reload keeps the stored ownership, as before.
+ * Ownership follows the note's ranges and preferred line, falling back to the hunk that owns the
+ * gap the reference line now sits in. Stored notes and open range drafts both follow a
+ * basis-only reload through this, so a draft renders where its note would.
  */
-export function reconcileReviewNoteOwnership(
-  entry: ReviewStoredNote,
-  previous: Pick<ReviewFile, "revisionIdentity"> | undefined,
-  next: Pick<ReviewFile, "contentIdentity" | "revisionIdentity" | "hunks">,
-): ReviewNoteOwnership {
-  const anchor = entry.note.anchor;
-  if (entry.creationBasis?.contentIdentity === next.contentIdentity) {
-    return copyReviewNoteOwnership(entry.creationBasis);
-  }
-  if (!previous || !reviewFileRevisionsEqual(previous, next) || !reviewFileHasHunks(next)) {
-    return anchor;
-  }
-
+export function reviewAnchorForReshapedHunks(
+  anchor: ReviewRangeAnchor,
+  hunks: ReviewFile["hunks"],
+): ReviewRangeAnchor {
   const reference = reviewNoteReferenceLine(anchor);
   const gapOwner =
     reference === undefined
       ? undefined
-      : reviewGapOwnerHunkIndex(next.hunks, reference.side, reference.line);
-  return resolveReviewNoteAnchor(next.hunks, {
+      : reviewGapOwnerHunkIndex(hunks, reference.side, reference.line);
+  return resolveReviewNoteAnchor(hunks, {
     ...(anchor.oldRange ? { oldRange: anchor.oldRange } : {}),
     ...(anchor.newRange ? { newRange: anchor.newRange } : {}),
     ...(anchor.preferred ? { preferred: anchor.preferred } : {}),
     ...(gapOwner !== undefined ? { fallbackOwnerHunkIndex: gapOwner } : {}),
   });
+}
+
+/**
+ * Decide which hunks own one stored note after a reload replaced its file.
+ *
+ * Coordinates are never rewritten; ownership follows geometry when only the diff basis
+ * changed. A file that came back with the diff the note was stored against restores the
+ * stored ownership exactly. A file whose blobs are unchanged but whose diff was reshaped
+ * (`reviewFileRevisionsEqual` with a different content identity) re-derives ownership through
+ * `reviewAnchorForReshapedHunks`; a file absent from the previous document compares against the
+ * diff the note was stored on instead. A file left with no hunks keeps the stored ownership, so
+ * its notes hang beneath the file row and find their hunk again when hunks return. Any other
+ * reload keeps the stored ownership, so a note marked stale keeps the hunk it was marked on
+ * through every later unchanged reload.
+ */
+export function reconcileReviewNoteOwnership(
+  entry: ReviewStoredNote,
+  previous: Pick<ReviewFile, "contentIdentity" | "revisionIdentity"> | undefined,
+  next: Pick<ReviewFile, "contentIdentity" | "revisionIdentity" | "hunks">,
+): ReviewNoteOwnership {
+  const basis = entry.creationBasis;
+  if (basis?.contentIdentity === next.contentIdentity) {
+    return copyReviewNoteOwnership(basis);
+  }
+
+  const prior = previous ?? basis;
+  if (
+    !prior ||
+    !reviewFileRevisionsEqual(prior, next) ||
+    prior.contentIdentity === next.contentIdentity ||
+    !reviewFileHasHunks(next)
+  ) {
+    return entry.note.anchor;
+  }
+
+  return reviewAnchorForReshapedHunks(entry.note.anchor, next.hunks);
 }
 
 /** Compare two ownership records by value. */
@@ -177,10 +221,10 @@ function reviewNoteOwnershipEqual(left: ReviewNoteOwnership, right: ReviewNoteOw
  * Reconcile one stored note against its file's previous and next projection.
  *
  * A note whose file is gone keeps everything, so a reload that brings the file back shows it
- * again. A reload that brings back the note's stored diff, or changes only the diff basis,
- * keeps the verdict and updates ownership (`reconcileReviewNoteOwnership`). Any other reload
- * keeps ownership and applies `reconcileReviewNoteResolution`. Returns the same entry when
- * nothing changed, so an unchanged reload keeps its note lists by identity.
+ * again. A reload that changes only the diff basis keeps the verdict; any other reload applies
+ * `reconcileReviewNoteResolution`. Ownership follows `reconcileReviewNoteOwnership` either way.
+ * Returns the same entry when nothing changed, so an unchanged reload keeps its note lists by
+ * identity.
  */
 export function reconcileStoredReviewNote(
   entry: ReviewStoredNote,
@@ -189,9 +233,9 @@ export function reconcileStoredReviewNote(
 ): ReviewStoredNote {
   if (!next) return entry;
 
-  const basisOnly =
-    entry.creationBasis?.contentIdentity === next.contentIdentity ||
-    (previous !== undefined && reviewFileRevisionsEqual(previous, next));
+  // Only known, equal revisions prove a reload changed nothing but the diff basis. A note whose
+  // revisions are unknown keeps today's verdict, even when the diff it was stored on returns.
+  const basisOnly = previous !== undefined && reviewFileRevisionsEqual(previous, next);
   const resolution = basisOnly
     ? entry.resolution
     : reconcileReviewNoteResolution(
@@ -258,8 +302,9 @@ export type ReviewNotePlacement = { kind: "hunk"; hunkIndex: number } | { kind: 
 
 /**
  * Whether a file has diff hunks now. A hunkless file (a mode-only, rename-only, or
- * whitespace-only change) draws one message row instead of a hunk body, hangs its notes beneath
- * that row, and takes no composer, since every composer drafts at a hunk.
+ * whitespace-only change) draws one message row instead of a hunk body and hangs its notes beneath
+ * that row. It opens no new composer, since every composer opens at a hunk; only a draft a
+ * basis-only reload carried there stays open beneath the row, where its note would hang.
  */
 export function reviewFileHasHunks(file: { hunks: readonly unknown[] }) {
   return file.hunks.length > 0;
@@ -306,10 +351,46 @@ export function reviewNoteAnchorLine(note: ReviewAnchoredNote): ReviewLineAddres
   return note.anchor.preferred ?? { side: "new", line: 1 };
 }
 
+/**
+ * File-level note order policy: notes beneath a hunkless file's row stack by anchor line, top to
+ * bottom, as they sit beside the hunks once hunks return.
+ *
+ * The sort is stable, so notes on one line keep the order the caller lists them in (sidecar
+ * annotations ahead of stored notes, threads in thread order). A reply shares its root's
+ * anchor, so it stays beneath its root; a note without a preferred line reads as line 1 and
+ * keeps its order among the others that do.
+ */
+export function orderReviewFileLevelNotes<Item>(
+  items: readonly Item[],
+  noteOf: (item: Item) => ReviewAnchoredNote,
+): Item[] {
+  return items
+    .map((item, order) => ({ item, order, line: reviewNoteAnchorLine(noteOf(item)).line }))
+    .sort((left, right) => left.line - right.line || left.order - right.order)
+    .map(({ item }) => item);
+}
+
 export interface ReviewSemanticSelection {
   /** Null while nothing is addressable, e.g. an empty changeset. */
   fileKey: string | null;
   hunkIndex: number;
+}
+
+/**
+ * The selection a reload's basis change moved away from, kept so the basis that drew it can
+ * restore it exactly.
+ *
+ * Session-local: shared state, snapshots, and wire formats never carry it.
+ */
+export interface ReviewSelectionMemo {
+  fileKey: string;
+  /** The diff the selection was made on. */
+  contentIdentity: string;
+  hunkIndex: number;
+  /** The lines that hunk covered, which later remaps measure distance from. */
+  side: ReviewSide;
+  start: number;
+  end: number;
 }
 
 /** Which anchor a selection asks the renderer to bring into view. */
@@ -421,6 +502,12 @@ export interface ReviewState {
   /** Monotonic counter advanced by every state-changing dispatch. */
   stateRevision: number;
   selection: ReviewSemanticSelection;
+  /**
+   * Where the selection stood before a basis-only reload moved it
+   * (`remapReviewSelectionForBasisChange`). Absent until such a reload; cleared when the reviewer
+   * navigates elsewhere or the file really changes.
+   */
+  selectionMemo?: ReviewSelectionMemo;
   reveal: ReviewRevealIntent;
   filter: string;
   showAgentNotes: boolean;

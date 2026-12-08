@@ -13,6 +13,7 @@ import {
   reviewNoteCreationBasis,
   type ReviewStoredNote,
 } from "./review/state";
+import type { ReviewFile } from "./review/types";
 
 export type DiffSide = "old" | "new";
 
@@ -165,12 +166,15 @@ export function buildLiveComment(
 /**
  * Store one agent-authored live comment as a semantic review note.
  *
- * The note records the file content it was anchored against (`reviewNoteCreationBasis`); a
+ * The note records the diff and revision it was anchored against (`reviewNoteCreationBasis`); a
  * reply takes its parent's anchor, verdict, and basis, so the thread stays together.
  */
 export function liveCommentToStoredNote(
   comment: LiveComment,
-  file: { key: string; contentIdentity: string; hunks: readonly ReviewHunkSpan[] },
+  // Only hunk spans are read, so callers holding span-only geometry pass it as is.
+  file: Pick<ReviewFile, "key" | "contentIdentity" | "revisionIdentity"> & {
+    hunks: readonly ReviewHunkSpan[];
+  },
   replyParent?: ReviewStoredNote,
 ): ReviewStoredNote {
   const anchor = replyParent ? replyParent.note.anchor : reviewLineAnchor(file.hunks, comment);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createPtyHarness,
@@ -14,6 +14,86 @@ import {
 } from "./harness";
 
 const harness = createPtyHarness();
+
+/**
+ * A "demo" VCS serving calc.ts with whitespace shown (three hunks), or, while `basis-skip`
+ * exists in the repo, reported whitespace-only with the same blob ids. Flipping the marker
+ * requests a reload, as an agent changing the diff basis would, so the test can switch bases
+ * while a composer holds the keyboard.
+ */
+const BASIS_RELOAD_EXTENSION_SOURCE = `
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+const OLD_ID = "37a446ec046c88f53322e1f2ec92d9d8cd738baa";
+const NEW_ID = "1116403f7c4dbc85e9b967f4e9e3739130892fa1";
+const oldLines = Array.from({ length: 30 }, (_unused, index) => "const v" + (index + 1) + " = " + (index + 1) + ";");
+const newLines = oldLines.map((line, index) =>
+  index === 2 || index === 26 ? "  " + line : index === 14 ? "const v15 = 150;" : line,
+);
+
+function hunk(header, from, to, changed) {
+  const body = [header];
+  for (let line = from; line <= to; line += 1) {
+    if (line === changed) body.push("-" + oldLines[line - 1], "+" + newLines[line - 1]);
+    else body.push(" " + oldLines[line - 1]);
+  }
+  return body;
+}
+
+const showPatch = [
+  "diff --git a/calc.ts b/calc.ts",
+  "index " + OLD_ID + ".." + NEW_ID + " 100644",
+  "--- a/calc.ts",
+  "+++ b/calc.ts",
+  ...hunk("@@ -1,6 +1,6 @@", 1, 6, 3),
+  ...hunk("@@ -12,7 +12,7 @@ const v11 = 11;", 12, 18, 15),
+  ...hunk("@@ -24,7 +24,7 @@ const v23 = 23;", 24, 30, 27),
+  "",
+].join("\\n");
+
+let watching = false;
+
+export default function (hunk) {
+  hunk.registerVcsAdapter({
+    id: "demo",
+    name: "Demo VCS",
+    detect: (cwd) => ({ id: "demo", repoRoot: cwd }),
+    operations: {
+      "working-tree-diff": {
+        async load(_input, ctx) {
+          const base = { repoRoot: ctx.cwd, sourceLabel: ctx.cwd, title: "demo working copy" };
+          if (!existsSync(join(ctx.cwd, "basis-skip"))) return { ...base, patchText: showPatch };
+          return {
+            ...base,
+            patchText: "",
+            extraFiles: [
+              { kind: "skipped", path: "calc.ts", reason: "whitespace-only", oldObjectId: OLD_ID, newObjectId: NEW_ID },
+            ],
+          };
+        },
+      },
+    },
+  });
+
+  hunk.events.on("basis-fixture:changed", async (_payload, ctx) => {
+    const result = await ctx.review.requestReload();
+    if (!result.ok) ctx.notify(result.detail, "error");
+  });
+
+  hunk.on("startup", (_event, ctx) => {
+    if (watching) return;
+    watching = true;
+    let skipped = false;
+    setInterval(() => {
+      const next = existsSync(join(ctx.cwd, "basis-skip"));
+      if (next === skipped) return;
+      skipped = next;
+      hunk.events.emit("basis-fixture:changed", {});
+    }, 50);
+  });
+}
+`;
 
 /** Give PTY-backed startup and redraws enough headroom for slower CI machines. */
 setDefaultTimeout(20_000);
@@ -640,6 +720,64 @@ describe("PTY notes", () => {
       await harness.pressAndWaitForText(session, ["shift", "e"], /has no diff hunks/, {
         timeout: 5_000,
       });
+    } finally {
+      session.close();
+    }
+  });
+
+  test("a draft follows its note beneath a file left with no hunks and back", async () => {
+    const configHome = harness.createIsolatedConfigHome();
+    const fixture = harness.createRepoExtensionFixture(BASIS_RELOAD_EXTENSION_SOURCE);
+    const marker = join(fixture.dir, "basis-skip");
+    const message = "Only whitespace changed.";
+    const session = await harness.launchHunk({
+      args: [
+        "--extension",
+        join(fixture.dir, ".hunk", "extensions", "fixture.ts"),
+        "diff",
+        "--vcs",
+        "demo",
+        "--mode",
+        "unified",
+      ],
+      cwd: fixture.dir,
+      cols: 120,
+      rows: 30,
+      env: { XDG_CONFIG_HOME: configHome },
+    });
+
+    try {
+      await session.waitForText(/v15 = 150/, { timeout: 20_000 });
+      await harness.pressAndWaitForText(session, "c", /Draft note/, { timeout: 5_000 });
+      await session.type("Indented");
+
+      writeFileSync(marker, "");
+      const skipped = await harness.waitForSnapshot(
+        session,
+        (text) =>
+          text.includes(message) && text.includes("Draft note") && text.includes("Indented"),
+        10_000,
+      );
+      expect(lineIndexOf(skipped, "Draft note")).toBeGreaterThan(lineIndexOf(skipped, message));
+      expect(skipped).not.toContain("v15 = 150");
+
+      // The composer beneath the placeholder still takes typing.
+      await session.type(" here");
+      await harness.waitForSnapshot(session, (text) => text.includes("Indented here"), 5_000);
+
+      rmSync(marker);
+      const shown = await harness.waitForSnapshot(
+        session,
+        (text) =>
+          !text.includes(message) && text.includes("Draft note") && text.includes("Indented here"),
+        10_000,
+      );
+      expect(shown).toContain("v3 = 3");
+      await harness.pressAndWaitForSnapshot(
+        session,
+        ["ctrl", "s"],
+        (text) => !text.includes("Draft note") && text.includes("Indented here"),
+      );
     } finally {
       session.close();
     }

@@ -206,7 +206,7 @@ describe("planReviewFileNotes", () => {
 
   // Intent: a file with no hunks (a mode-only change) still shows every note it keeps, sidecar
   // first, in one stack beneath its header; no card opens a composer, but each can be removed.
-  test("stacks a hunkless file's notes in one file-level group without composer actions", () => {
+  test("stacks a hunkless file's notes by anchor line in one file-level group without composer actions", () => {
     const sidecar: ReviewSharedNote[] = [
       { note: createTestNote("side", 41), resolution: "active", origin: "sidecar" },
     ];
@@ -223,11 +223,11 @@ describe("planReviewFileNotes", () => {
     });
 
     expect(rest).toEqual([]);
-    expect(group).toMatchObject({ placement: "file", side: "new", line: 41 });
+    expect(group).toMatchObject({ placement: "file", side: "new", line: 12 });
     expect(group!.cards.map((card) => [card.id, card.actions, card.stale])).toEqual([
+      ["mine", ["delete"], false],
       ["side", [], false],
       ["agent", ["delete"], true],
-      ["mine", ["delete"], false],
     ]);
   });
 });

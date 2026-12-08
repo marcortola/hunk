@@ -122,9 +122,11 @@ packages/hunk/src/web/
   sidecar annotations stay out of the store, as in every surface, and reach annotated navigation
   through `buildReviewAnnotationIndexFromNotes`, with every file the sidecar names
   (`agentContext`, even without a summary or annotations) as a stop on the annotated-file tour.
-  The snapshot says what the terminal shows: a reload that changes a file's content marks its
-  notes `stale` at their last anchor, even when their hunk is gone, and never hides them
-  (`reconcileReviewNoteResolution` in `core/review/state.ts`); sidecar STML bodies are
+  The snapshot says what the terminal shows: a real edit (a reload that changes a file's blobs)
+  marks its notes `stale` at their last anchor, even when their hunk is gone, and never hides
+  them (`reconcileReviewNoteResolution` in `core/review/state.ts`), while a reload that changes
+  only the diff basis keeps their verdict and moves their ownership with the new geometry
+  (`reconcileReviewNoteOwnership`); sidecar STML bodies are
   present only when the session enabled `--experimental`.
 - **Digests.** A resource descriptor in the published catalog is usually unmeasured, and the
   HTTP surface sends no digest header, so for those reads the client checks size and window
@@ -288,8 +290,9 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   labels are `core/review/noteLabels.ts`, which the terminal's inline notes now use too. Pierre
   puts an annotation below its line; the terminal draws a card above its range. A file with no
   diff hunks (a mode-, rename-, or whitespace-only change) has no line to annotate, so its notes
-  stack beneath its message row as one file-level group (`web/stream/FileLevelNotes.tsx`), in
-  thread order, which a viewed file's collapse hides and the chevron reopens.
+  stack beneath its message row as one file-level group (`web/stream/FileLevelNotes.tsx`), by
+  anchor line with each reply beneath its root (`orderReviewFileLevelNotes`), which a viewed
+  file's collapse hides and the chevron reopens.
 - **Sidebar badges** count each file's visible notes (`*N`). When the session left sidecar
   notes out of the snapshot (`omittedSidecarNotes`), the toolbar says how many. A note written
   through the review link (`originalSource: "browser"`) is titled by its author, or "Browser
@@ -484,8 +487,8 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   (`core/review/noteList.ts`): stored notes in the order keyboard note navigation walks
   (`selectNavigableStoredReviewNotes`), sidecar annotations placed beside them by owner hunk and
   line, first on a shared line as the terminal draws them. A hunkless file's notes, drawn as
-  its file-level group (`web/stream/FileLevelNotes.tsx`), walk in thread order and land on that
-  file's jump hunk. Threads show their root with a reply
+  its file-level group (`web/stream/FileLevelNotes.tsx`), walk by anchor line, each reply beneath
+  its root, and land on that file's jump hunk. Threads show their root with a reply
   count until expanded. The tab's author filter (agent, reviewer, browser-written —
   `originalSource: "browser"`) and text search are its own and change nothing else. Choosing a
   note applies `selection/select` locally with a note reveal and `activeNoteId` for a stored

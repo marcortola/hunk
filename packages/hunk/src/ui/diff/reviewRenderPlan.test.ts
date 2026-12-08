@@ -469,7 +469,7 @@ describe("review render plan", () => {
 
   // Intent: a hunkless file's cards stack beneath its row, and each counts among the notes on
   // its own anchor line, as a hunk's cards count per row, so a lone note reads as one note.
-  test("counts a hunkless file's notes per anchor line", () => {
+  test("stacks a hunkless file's notes by anchor line and counts them per line", () => {
     const note = (id: string, line: number) =>
       createVisibleAgentNote([], {
         id,
@@ -486,8 +486,8 @@ describe("review render plan", () => {
       ),
     ).toEqual([
       ["first", 0, 2],
-      ["lone", 0, 1],
       ["second", 1, 2],
+      ["lone", 0, 1],
     ]);
   });
 });

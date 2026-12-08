@@ -25,6 +25,7 @@ import {
   reviewNotePlacement,
   reviewNoteVisibleByPolicy,
   type ReviewNotePlacement,
+  type ReviewSelectionMemo,
   type ReviewSemanticSelection,
   type ReviewState,
   type ReviewStoredNote,
@@ -238,40 +239,84 @@ export function selectNormalizedSelection(
   };
 }
 
+/** The selection and selection memo one reload leaves behind. */
+export interface ReviewSelectionRemap {
+  selection: ReviewSemanticSelection;
+  selectionMemo: ReviewSelectionMemo | undefined;
+}
+
+/** Select one hunk of the selected file, reusing the selection object when nothing moves. */
+function reviewSelectionAtHunk(selection: ReviewSemanticSelection, hunkIndex: number) {
+  return hunkIndex === selection.hunkIndex ? selection : { fileKey: selection.fileKey, hunkIndex };
+}
+
 /**
  * Selection-remap policy: where the selection lands when a reload reshapes the selected file's
- * diff without changing its blobs (`reviewFileRevisionsEqual`).
+ * diff without changing its blobs (`reviewFileRevisionsEqual`), and what it remembers.
  *
  * The hunk index alone means nothing once hunks were reshaped, so the selection moves to the
  * first new hunk overlapping the lines the selected hunk covered, else to the hunk nearest
  * them by line distance; on a tie the earlier hunk wins. Lines are read on the new side, the
- * old side for a deleted file. Any other reload, a selected hunk that did not exist, or a file
- * left without hunks keeps the selection as it was; consumers clamp it as before, and a
- * hunkless file is selected at its file jump. Returns the same selection when nothing moves.
+ * old side for a deleted file. A file left without hunks is selected at its file jump.
+ *
+ * Selection-memo policy: every such reload remembers the selection it started from (the first
+ * one, while a memo is held), and a later reload that brings that exact diff back restores the
+ * remembered hunk instead of measuring, so a basis round trip, even through a state with no
+ * hunks, returns to the hunk it started on. Reloads in between measure from the remembered
+ * lines. A reload that keeps the file's diff keeps the memo; a real edit, an unknown revision,
+ * or a file gone forgets it and keeps the selection as it was, as does a selected hunk that did
+ * not exist. The reviewer's own navigation forgets it too (`reviewSelectionMemoAfterSelect`).
+ * Returns the same selection and memo objects when nothing changes.
  */
 export function remapReviewSelectionForBasisChange(
-  state: Pick<ReviewState, "document" | "selection">,
+  state: Pick<ReviewState, "document" | "selection" | "selectionMemo">,
   next: ReviewDocument,
-): ReviewSemanticSelection {
+): ReviewSelectionRemap {
   const { selection } = state;
+  const memo = state.selectionMemo?.fileKey === selection.fileKey ? state.selectionMemo : undefined;
   const previous = selectReviewFileByKey(state, selection.fileKey);
   const replacement = previous && next.files.find((file) => file.key === previous.key);
-  if (
-    !previous ||
-    !replacement ||
-    previous.contentIdentity === replacement.contentIdentity ||
-    !reviewFileRevisionsEqual(previous, replacement) ||
-    !reviewFileHasHunks(replacement)
-  ) {
-    return selection;
+  if (!previous || !replacement) return { selection, selectionMemo: undefined };
+  if (previous.contentIdentity === replacement.contentIdentity) {
+    return { selection, selectionMemo: memo };
   }
-  const selected = previous.hunks[selection.hunkIndex];
-  if (!selected) return selection;
+  if (!reviewFileRevisionsEqual(previous, replacement)) {
+    return { selection, selectionMemo: undefined };
+  }
 
-  const side = previous.changeKind === "deleted" ? "old" : "new";
-  const [start, end] = reviewHunkRange(selected, side);
+  if (memo?.contentIdentity === replacement.contentIdentity) {
+    return {
+      selection: reviewSelectionAtHunk(selection, memo.hunkIndex),
+      selectionMemo: undefined,
+    };
+  }
+
+  let reference = memo;
+  if (!reference) {
+    const selected = previous.hunks[selection.hunkIndex];
+    if (!selected) return { selection, selectionMemo: undefined };
+    const side = previous.changeKind === "deleted" ? "old" : "new";
+    const [start, end] = reviewHunkRange(selected, side);
+    reference = {
+      fileKey: previous.key,
+      contentIdentity: previous.contentIdentity,
+      hunkIndex: selection.hunkIndex,
+      side,
+      start,
+      end,
+    };
+  }
+
+  if (!reviewFileHasHunks(replacement)) {
+    return {
+      selection: reviewSelectionAtHunk(selection, REVIEW_FILE_JUMP_HUNK_INDEX),
+      selectionMemo: reference,
+    };
+  }
+
   let nearest = 0;
   let nearestDistance = Number.POSITIVE_INFINITY;
+  const { side, start, end } = reference;
   replacement.hunks.forEach((hunk, index) => {
     const [hunkStart, hunkEnd] = reviewHunkRange(hunk, side);
     const distance = hunkEnd < start ? start - hunkEnd : hunkStart > end ? hunkStart - end : 0;
@@ -281,9 +326,25 @@ export function remapReviewSelectionForBasisChange(
     }
   });
 
-  return nearest === selection.hunkIndex
-    ? selection
-    : { fileKey: selection.fileKey, hunkIndex: nearest };
+  return { selection: reviewSelectionAtHunk(selection, nearest), selectionMemo: reference };
+}
+
+/**
+ * Selection-memo policy for a selection change: the reviewer's own navigation to another hunk
+ * or file forgets the memo, so a later basis reload measures from where they are now.
+ * Reconciliation (a selection without a reveal request) and re-selecting the remembered
+ * position keep it.
+ */
+export function reviewSelectionMemoAfterSelect(
+  state: Pick<ReviewState, "selection" | "selectionMemo">,
+  next: ReviewSemanticSelection,
+  userDriven: boolean,
+): ReviewSelectionMemo | undefined {
+  const memo = state.selectionMemo;
+  if (!memo || !userDriven) return memo;
+  return next.fileKey === state.selection.fileKey && next.hunkIndex === state.selection.hunkIndex
+    ? memo
+    : undefined;
 }
 
 /**
@@ -609,8 +670,8 @@ export interface ReviewNavigableStoredNote extends ReviewVisibleThreadedStoredNo
  * Order visible stored notes exactly as keyboard note navigation walks them.
  *
  * Notes walk in file order, then hunk, then anchor line, then thread order. A hunkless file's
- * file-level notes stack beneath its row in thread order rather than by line, so they walk in
- * that stacked order on every surface.
+ * file-level notes walk in the same line order they stack in beneath its row
+ * (`orderReviewFileLevelNotes`), so every surface lists them alike.
  */
 export function selectNavigableStoredReviewNotes(
   state: ActiveNoteState,
@@ -639,8 +700,7 @@ export function selectNavigableStoredReviewNotes(
       (left, right) =>
         (fileOrder.get(left.fileKey) ?? 0) - (fileOrder.get(right.fileKey) ?? 0) ||
         left.hunkIndex - right.hunkIndex ||
-        // One file's notes share a placement kind, so only hunk notes compare by line.
-        (left.placement.kind === "hunk" ? left.line - right.line : 0) ||
+        left.line - right.line ||
         left.threadedOrder - right.threadedOrder,
     )
     .map(({ threadedOrder: _threadedOrder, ...item }) => item);

@@ -11,6 +11,7 @@
  * browser bundle without a hashing runtime. Wire-integrity digests belong beside the
  * transport that verifies bytes, not here.
  */
+import type { ReviewFileChangeKind } from "./types";
 import { isReviewSha256Digest } from "./validation";
 
 /** Four independent 32-bit FNV-1a lanes, giving a 128-bit identity from one pass. */
@@ -137,7 +138,7 @@ export interface ReviewRevisionIdentityInput {
   path: string;
   previousPath?: string;
   /** The file's change kind; it says which side, if any, legitimately carries a zero id. */
-  changeKind: string;
+  changeKind: ReviewFileChangeKind;
   /** The old-side blob id the producer's patch or extra file declared. */
   oldObjectId?: string;
   /** The new-side blob id the producer's patch or extra file declared. */

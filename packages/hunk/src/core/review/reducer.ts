@@ -8,17 +8,20 @@
 import type { ReviewAction } from "./actions";
 import { resolveReviewNoteAnchor, reviewGapOwnerHunkIndex, reviewLineAnchor } from "./anchors";
 import { reviewLineCoveredByHunks, reviewRangeTargetCoverageIssue } from "./geometry";
-import { clamp } from "./navigation";
+import { clamp, REVIEW_FILE_JUMP_HUNK_INDEX } from "./navigation";
 import {
   isReviewNoteWithinClearScope,
   remapReviewSelectionForBasisChange,
   reviewFileKeysWithRetiredExpansion,
   reviewFileKeysWithRetiredSource,
+  reviewSelectionMemoAfterSelect,
   selectReviewFileByKey,
 } from "./selectors";
 import {
   applyReviewRevealRequest,
   reconcileStoredReviewNote,
+  reviewAnchorForReshapedHunks,
+  reviewExpandedLineSource,
   reviewFileHasHunks,
   reviewFileRevisionsEqual,
   reviewRevealIntentsEqual,
@@ -27,6 +30,7 @@ import {
   type ReviewState,
   type ReviewStoredNote,
 } from "./state";
+import type { ReviewFile } from "./types";
 
 /** Compare renderer-neutral source statuses by semantic value. */
 function sourceStatusesEqual(left: ReviewSourceStatus | undefined, right: ReviewSourceStatus) {
@@ -53,13 +57,79 @@ function withoutNote(notes: ReviewStoredNote[], noteId: string) {
   return next;
 }
 
+/** Whether a draft addresses a range rather than one line, including drafts saved before kinds. */
+function isReviewRangeDraft(draft: ReviewDraftNote) {
+  const oldRange = draft.anchor?.oldRange;
+  const newRange = draft.anchor?.newRange;
+  const legacyRangeDraft =
+    draft.targetKind === undefined &&
+    ((oldRange !== undefined && newRange !== undefined) ||
+      (oldRange !== undefined && oldRange[0] !== oldRange[1]) ||
+      (newRange !== undefined && newRange[0] !== newRange[1]));
+  return draft.targetKind === "range" || legacyRangeDraft;
+}
+
+/**
+ * Carry a draft through a reload that changed only its file's diff basis.
+ *
+ * The draft follows its note: it keeps its text and coordinates and renders where a stored note
+ * with the same anchor would. On a file with hunks, a line draft hangs from the hunk owning its
+ * line (or the gap the line now sits in) and a range draft resolves like a stored note
+ * (`reviewAnchorForReshapedHunks`), with no coverage requirement. On a file left without hunks it
+ * keeps its anchor and stands beneath the file's row at the file-jump hunk, where its note would
+ * hang. The same blobs prove an expanded line's text unchanged; the draft records the current
+ * source authority whenever its line sits outside the hunks, so a later reload of unchanged
+ * content can check it.
+ */
+function carryDraftThroughBasisChange(
+  draft: ReviewDraftNote,
+  previousFile: ReviewFile,
+  file: ReviewFile,
+): ReviewDraftNote | null {
+  const rangeDraft = isReviewRangeDraft(draft);
+  const expandedLine = !rangeDraft && !reviewLineCoveredByHunks(file.hunks, draft.side, draft.line);
+  const expandedLineSource = expandedLine
+    ? { expandedLineSource: reviewExpandedLineSource(file) }
+    : {};
+
+  if (!reviewFileHasHunks(file)) {
+    return {
+      ...draft,
+      targetKind: rangeDraft ? "range" : "line",
+      hunkIndex: REVIEW_FILE_JUMP_HUNK_INDEX,
+      anchor: draft.anchor ?? reviewLineAnchor(previousFile.hunks, draft),
+      ...expandedLineSource,
+    };
+  }
+
+  const anchor = rangeDraft
+    ? reviewAnchorForReshapedHunks(
+        draft.anchor ?? reviewLineAnchor(previousFile.hunks, draft),
+        file.hunks,
+      )
+    : reviewLineAnchor(file.hunks, {
+        hunkIndex: reviewGapOwnerHunkIndex(file.hunks, draft.side, draft.line)!,
+        side: draft.side,
+        line: draft.line,
+      });
+  if (anchor.ownerHunkIndex === undefined) return null;
+  return {
+    ...draft,
+    targetKind: rangeDraft ? "range" : "line",
+    hunkIndex: anchor.ownerHunkIndex,
+    ...(anchor.preferred ? { side: anchor.preferred.side, line: anchor.preferred.line } : {}),
+    anchor,
+    ...expandedLineSource,
+  };
+}
+
 /**
  * Preserve and re-resolve a draft only while its addressed content still exists.
  *
- * A draft survives a reload that kept its file's content, or that changed only the diff
- * basis of the same blobs (`reviewFileRevisionsEqual`); it is re-resolved against the new
- * hunks and dropped when its target is no longer addressable there, a line draft on a file
- * left without hunks included. A real edit drops it.
+ * A reload that changed only the diff basis of the same blobs (`reviewFileRevisionsEqual`)
+ * carries every draft with its note (`carryDraftThroughBasisChange`). A reload that kept the
+ * file's content re-resolves the draft against the same hunks and drops it when its target is
+ * no longer addressable there. A real edit, or a file gone, drops it.
  */
 function reconcileDraftNote(
   state: ReviewState,
@@ -70,23 +140,14 @@ function reconcileDraftNote(
   const previousFile = state.document.files.find((file) => file.key === draft.fileKey);
   const file = document.files.find((candidate) => candidate.key === draft.fileKey);
   if (!previousFile || !file) return null;
-  if (
-    previousFile.contentIdentity !== file.contentIdentity &&
-    !reviewFileRevisionsEqual(previousFile, file)
-  ) {
-    return null;
+  if (reviewFileRevisionsEqual(previousFile, file)) {
+    return carryDraftThroughBasisChange(draft, previousFile, file);
   }
+  if (previousFile.contentIdentity !== file.contentIdentity) return null;
 
   const oldRange = draft.anchor?.oldRange;
   const newRange = draft.anchor?.newRange;
-  const legacyRangeDraft =
-    draft.targetKind === undefined &&
-    ((oldRange !== undefined && newRange !== undefined) ||
-      (oldRange !== undefined && oldRange[0] !== oldRange[1]) ||
-      (newRange !== undefined && newRange[0] !== newRange[1]));
-  const isRangeDraft = draft.targetKind === "range" || legacyRangeDraft;
-
-  if (!isRangeDraft) {
+  if (!isReviewRangeDraft(draft)) {
     const wasExpandedLine = !reviewLineCoveredByHunks(previousFile.hunks, draft.side, draft.line);
     if (wasExpandedLine) {
       const source = draft.expandedLineSource;
@@ -98,10 +159,7 @@ function reconcileDraftNote(
         return null;
       }
     }
-    // Under the same diff the draft's hunk must still exist; a reshaped diff renumbers its
-    // hunks, so there only the line decides, and a file left without hunks takes no draft.
-    const basisChanged = previousFile.contentIdentity !== file.contentIdentity;
-    if (basisChanged ? !reviewFileHasHunks(file) : !file.hunks[draft.hunkIndex]) return null;
+    if (!file.hunks[draft.hunkIndex]) return null;
     const fallbackOwnerHunkIndex = reviewGapOwnerHunkIndex(file.hunks, draft.side, draft.line);
     if (fallbackOwnerHunkIndex === undefined) return null;
     const anchor = reviewLineAnchor(file.hunks, {
@@ -110,23 +168,11 @@ function reconcileDraftNote(
       line: draft.line,
     });
     if (anchor.ownerHunkIndex === undefined) return null;
-    // A line the reshaped diff moved into a gap is now an expanded line, read from the same
-    // blobs; recording that source keeps the draft alive through the reload that reshapes back.
-    const becameExpandedLine =
-      !draft.expandedLineSource && !reviewLineCoveredByHunks(file.hunks, draft.side, draft.line);
     return {
       ...draft,
       targetKind: "line",
       hunkIndex: anchor.ownerHunkIndex,
       anchor,
-      ...(becameExpandedLine
-        ? {
-            expandedLineSource: {
-              ...(file.sourceIdentity !== undefined ? { sourceIdentity: file.sourceIdentity } : {}),
-              sourceAttested: file.sourceAttested === true,
-            },
-          }
-        : {}),
     };
   }
 
@@ -165,8 +211,11 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       // Which file becomes selected when the current one disappears depends on the consumer's
       // visible stream, so consumers dispatch the follow-up selection they want. Only a
       // selected file whose diff basis changed is remapped here, onto the hunk showing the
-      // lines the reviewer had selected.
-      const selection = remapReviewSelectionForBasisChange(state, action.document);
+      // lines the reviewer had selected, or back onto the hunk it started from.
+      const { selection, selectionMemo } = remapReviewSelectionForBasisChange(
+        state,
+        action.document,
+      );
       const retiredExpansion = reviewFileKeysWithRetiredExpansion(state.document, action.document);
       const expandedGaps = state.expandedGaps.filter((gap) => !retiredExpansion.has(gap.fileKey));
       // Loaded text is a cache of what a reader returned, not a fact of the diff: it
@@ -215,10 +264,12 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       };
       const liveNotes = reconcileNotes(state.liveNotes);
       const userNotes = reconcileNotes(state.userNotes);
+      const { selectionMemo: _previousMemo, ...rest } = state;
       return {
-        ...state,
+        ...rest,
         document: action.document,
         selection,
+        ...(selectionMemo ? { selectionMemo } : {}),
         draftNote,
         expandedGaps,
         sourceStatusByFileKey,
@@ -233,6 +284,7 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
         return state;
       }
       const hunkIndex = clamp(action.hunkIndex, 0, Math.max(0, file.hunks.length - 1));
+      const selection = { fileKey: file.key, hunkIndex };
       const selectionChanged =
         file.key !== state.selection.fileKey || hunkIndex !== state.selection.hunkIndex;
       const activeNoteId = action.activeNoteId ?? null;
@@ -247,9 +299,17 @@ export function reduceReviewState(state: ReviewState, action: ReviewAction): Rev
       ) {
         return state;
       }
+      // Only user-driven selections carry a reveal request; reconciliation keeps the memo.
+      const selectionMemo = reviewSelectionMemoAfterSelect(
+        state,
+        selection,
+        action.reveal !== undefined,
+      );
+      const { selectionMemo: _previousMemo, ...rest } = state;
       return {
-        ...state,
-        selection: { fileKey: file.key, hunkIndex },
+        ...rest,
+        selection,
+        ...(selectionMemo ? { selectionMemo } : {}),
         activeNoteId,
         reveal,
       };

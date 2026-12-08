@@ -5,6 +5,7 @@ import {
 } from "../../../../../test/helpers/review-store-helpers";
 import { createTestReviewFile } from "../../../../../test/helpers/review-store-helpers";
 import { reduceReviewState } from "./reducer";
+import { createInitialReviewState, type ReviewState } from "./state";
 import type { ReviewFile } from "./types";
 import {
   isReviewGapExpanded,
@@ -166,7 +167,7 @@ describe("selection remap on a basis-only reload", () => {
           selection: { fileKey: "alpha", hunkIndex: selectedHunk },
         },
         { files: [next] },
-      ),
+      ).selection,
     ).toEqual({ fileKey: "alpha", hunkIndex: expectedHunk });
   });
 
@@ -201,7 +202,7 @@ describe("selection remap on a basis-only reload", () => {
       remapReviewSelectionForBasisChange(
         { document: { files: [previous] }, selection: { fileKey: "alpha", hunkIndex: 0 } },
         { files: [next] },
-      ),
+      ).selection,
     ).toEqual({ fileKey: "alpha", hunkIndex: 1 });
   });
 
@@ -236,7 +237,6 @@ describe("selection remap on a basis-only reload", () => {
       ],
       1,
     ],
-    ["the file has no hunks left", "revision:1", "content:ignored", [], 1],
     [
       "the selected hunk did not exist",
       "revision:1",
@@ -263,9 +263,108 @@ describe("selection remap on a basis-only reload", () => {
         selection: { fileKey: "alpha", hunkIndex: selectedHunk },
       };
 
-      expect(remapReviewSelectionForBasisChange(state, { files: [next] })).toBe(state.selection);
+      expect(remapReviewSelectionForBasisChange(state, { files: [next] }).selection).toBe(
+        state.selection,
+      );
     },
   );
+
+  test("selects a file left with no hunks at its file jump", () => {
+    const previous = createTestRangedReviewFile(shown, {
+      contentIdentity: "content:shown",
+      revisionIdentity: "revision:1",
+    });
+    const next = createTestRangedReviewFile([], {
+      contentIdentity: "content:skipped",
+      revisionIdentity: "revision:1",
+    });
+
+    const remap = remapReviewSelectionForBasisChange(
+      { document: { files: [previous] }, selection: { fileKey: "alpha", hunkIndex: 2 } },
+      { files: [next] },
+    );
+
+    expect(remap.selection).toEqual({ fileKey: "alpha", hunkIndex: 0 });
+    expect(remap.selectionMemo).toMatchObject({ contentIdentity: "content:shown", hunkIndex: 2 });
+  });
+
+  // Intent: a basis round trip returns the reviewer to the hunk they left, even where measuring
+  // lines alone would pick a different one, and their own navigation in between wins.
+  test("returns to the remembered hunk when its diff comes back, until the reviewer navigates", () => {
+    const facts = (contentIdentity: string) => ({
+      contentIdentity,
+      revisionIdentity: "revision:1",
+    });
+    const showDiff = createTestRangedReviewFile(shown, facts("content:shown"));
+    // One hunk covering the last two, so its lines alone cannot say which one the reviewer left.
+    const ignoredDiff = createTestRangedReviewFile(
+      [
+        [1, 3],
+        [11, 23],
+      ],
+      facts("content:ignored"),
+    );
+    const skippedDiff = createTestRangedReviewFile([], facts("content:skipped"));
+    const reload = (state: ReviewState, file: ReviewFile) =>
+      reduceReviewState(state, { type: "document/reconcile", document: { files: [file] } });
+    const start = reduceReviewState(createInitialReviewState({ files: [showDiff] }), {
+      type: "selection/select",
+      fileKey: "alpha",
+      hunkIndex: 2,
+      reveal: { anchor: "hunk", scrollToNote: false },
+    });
+
+    const throughSkipped = reload(reload(reload(start, ignoredDiff), skippedDiff), showDiff);
+    const navigated = reload(
+      reduceReviewState(reload(start, ignoredDiff), {
+        type: "selection/select",
+        fileKey: "alpha",
+        hunkIndex: 0,
+        reveal: { anchor: "none", scrollToNote: false },
+      }),
+      showDiff,
+    );
+
+    expect(reload(reload(start, ignoredDiff), showDiff).selection.hunkIndex).toBe(2);
+    expect(throughSkipped.selection.hunkIndex).toBe(2);
+    expect(throughSkipped.selectionMemo).toBeUndefined();
+    expect(navigated.selection.hunkIndex).toBe(0);
+  });
+
+  test("forgets the remembered hunk on a real edit", () => {
+    const showDiff = createTestRangedReviewFile(shown, {
+      contentIdentity: "content:shown",
+      revisionIdentity: "revision:1",
+    });
+    const ignoredDiff = createTestRangedReviewFile([[1, 23]], {
+      contentIdentity: "content:ignored",
+      revisionIdentity: "revision:1",
+    });
+    const editedDiff = createTestRangedReviewFile(shown, {
+      contentIdentity: "content:edited",
+      revisionIdentity: "revision:2",
+    });
+    const state = {
+      document: { files: [ignoredDiff] },
+      selection: { fileKey: "alpha", hunkIndex: 0 },
+      selectionMemo: {
+        fileKey: "alpha",
+        contentIdentity: "content:shown",
+        hunkIndex: 2,
+        side: "new" as const,
+        start: 21,
+        end: 23,
+      },
+    };
+
+    expect(
+      remapReviewSelectionForBasisChange(state, { files: [showDiff] }).selection.hunkIndex,
+    ).toBe(2);
+    expect(remapReviewSelectionForBasisChange(state, { files: [editedDiff] })).toEqual({
+      selection: state.selection,
+      selectionMemo: undefined,
+    });
+  });
 });
 
 describe("expansion selectors", () => {
@@ -571,7 +670,7 @@ describe("note selectors", () => {
 
   // Intent: a note on a file that renders no hunks hangs beneath the file's row, stays
   // reachable by note navigation and reveal, and offers no composer, which drafts at a hunk.
-  // Its notes stack, and so walk, in thread order rather than by anchor line.
+  // Its notes stack, and so walk, by anchor line, each reply beneath its root.
   test("navigate retained notes on a hunkless file as file-level notes", () => {
     const state = {
       ...createTestReviewState(["alpha", "beta"], { showAgentNotes: true }),
@@ -590,6 +689,14 @@ describe("note selectors", () => {
           editable: true,
           line: 5,
         }),
+        // A reply shares its root's anchor line.
+        createTestStoredNote({
+          id: "reply",
+          fileKey: "alpha",
+          source: "user",
+          parentId: "retained-late",
+          line: 9,
+        }),
       ],
     };
     state.document.files[0]!.hunks = [];
@@ -601,9 +708,10 @@ describe("note selectors", () => {
         hunkIndex,
       ]),
     ).toEqual([
-      ["retained-late", { kind: "file" }, REVIEW_FILE_JUMP_HUNK_INDEX],
       ["retained-early", { kind: "file" }, REVIEW_FILE_JUMP_HUNK_INDEX],
       ["mine", { kind: "file" }, REVIEW_FILE_JUMP_HUNK_INDEX],
+      ["retained-late", { kind: "file" }, REVIEW_FILE_JUMP_HUNK_INDEX],
+      ["reply", { kind: "file" }, REVIEW_FILE_JUMP_HUNK_INDEX],
       ["beta", { kind: "hunk", hunkIndex: 0 }, 0],
     ]);
     expect(selectActiveStoredReviewNote(state)?.note.id).toBe("retained-late");

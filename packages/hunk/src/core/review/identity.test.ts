@@ -5,6 +5,7 @@ import {
   reviewFileKey,
   reviewRevisionIdentity,
   reviewSourceIdentity,
+  type ReviewRevisionIdentityInput,
 } from "./identity";
 
 /** The facts one unchanged file reports every time it is projected. */
@@ -142,7 +143,12 @@ describe("reviewRevisionIdentity", () => {
   const OLD = "37a446ec046c88f53322e1f2ec92d9d8cd738baa";
   const NEW = "1116403f7c4dbc85e9b967f4e9e3739130892fa1";
   const ZERO = "0".repeat(40);
-  const base = { path: "src/alpha.ts", changeKind: "change", oldObjectId: OLD, newObjectId: NEW };
+  const base: ReviewRevisionIdentityInput = {
+    path: "src/alpha.ts",
+    changeKind: "change",
+    oldObjectId: OLD,
+    newObjectId: NEW,
+  };
   const known = reviewRevisionIdentity(base);
 
   test("is known for full SHA-1 and SHA-256 ids and ignores their case", () => {
@@ -161,8 +167,8 @@ describe("reviewRevisionIdentity", () => {
     ["a non-hex id", { newObjectId: `${NEW.slice(0, 39)}g` }],
     ["a missing id on a present side", { newObjectId: undefined }],
     ["a zero id on a side the change kind says exists", { oldObjectId: ZERO }],
-    ["a real id on the absent side of a new file", { changeKind: "new" }],
-    ["a real id on the absent side of a deleted file", { changeKind: "deleted" }],
+    ["a real id on the absent side of a new file", { changeKind: "new" as const }],
+    ["a real id on the absent side of a deleted file", { changeKind: "deleted" as const }],
   ])("is unknown for %s", (_case, overrides) => {
     expect(reviewRevisionIdentity({ ...base, ...overrides })).toBeUndefined();
   });

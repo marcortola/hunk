@@ -1,5 +1,9 @@
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
-import { reviewNoteAnchorLine, reviewNoteOwnerHunkIndex } from "../../core/review/state";
+import {
+  orderReviewFileLevelNotes,
+  reviewNoteAnchorLine,
+  reviewNoteOwnerHunkIndex,
+} from "../../core/review/state";
 import type { ReviewRangeAnchor } from "../../core/review/types";
 import type { UserNoteLineTarget } from "../../core/liveComments";
 import type { AgentAnnotation } from "../../extension-api/types";
@@ -538,9 +542,11 @@ export function buildReviewRenderPlan({
  * Build the note rows a hunkless file draws beneath its message row.
  *
  * A mode-only, rename-only, or whitespace-only file renders no diff rows, so its notes have no
- * line to hang from: they stack beneath the file's row as file-level notes, in the order the
- * caller lists them (sidecar annotations first, then stored notes in thread order). Each card
- * keeps its line anchor for its label but carries no hunk index, since the file has none.
+ * line to hang from: they stack beneath the file's row as file-level notes, by anchor line
+ * (`orderReviewFileLevelNotes`). Notes on one line keep the order the caller lists them in
+ * (sidecar annotations first, then stored notes in thread order, an open composer where its
+ * note would sit). Each card keeps its line anchor for its label but carries no hunk index, since
+ * the file has none.
  */
 export function buildFileLevelNoteRows({
   fileId,
@@ -561,20 +567,22 @@ export function buildFileLevelNoteRows({
   }
 
   const seenByAnchor = new Map<string, number>();
-  return visibleAgentNotes.map((note): PlannedReviewRow => {
-    const key = anchorKey(note);
-    const noteIndex = seenByAnchor.get(key) ?? 0;
-    seenByAnchor.set(key, noteIndex + 1);
-    return {
-      kind: "inline-note",
-      key: `inline-note:${note.id}:file:${fileId}`,
-      stableKey: inlineNoteStableKey(note.id),
-      fileId,
-      annotationId: note.id,
-      annotation: note.annotation,
-      note,
-      noteCount: countByAnchor.get(key) ?? 1,
-      noteIndex,
-    };
-  });
+  return orderReviewFileLevelNotes(visibleAgentNotes, (note) => note).map(
+    (note): PlannedReviewRow => {
+      const key = anchorKey(note);
+      const noteIndex = seenByAnchor.get(key) ?? 0;
+      seenByAnchor.set(key, noteIndex + 1);
+      return {
+        kind: "inline-note",
+        key: `inline-note:${note.id}:file:${fileId}`,
+        stableKey: inlineNoteStableKey(note.id),
+        fileId,
+        annotationId: note.id,
+        annotation: note.annotation,
+        note,
+        noteCount: countByAnchor.get(key) ?? 1,
+        noteIndex,
+      };
+    },
+  );
 }

@@ -152,10 +152,11 @@ function projectReviewFile(file: DiffFile, sourceLabel: string, duplicateIndex: 
   const hunks = file.metadata.hunks.map(projectReviewHunk);
   const identityInput = contentIdentityInput(file, hunks);
   const contentIdentity = reviewFileContentIdentity(identityInput);
+  const changeKind = identityInput.changeKind as ReviewFileChangeKind;
   const revisionIdentity = reviewRevisionIdentity({
     path: file.path,
     ...(file.previousPath !== undefined ? { previousPath: file.previousPath } : {}),
-    changeKind: identityInput.changeKind,
+    changeKind,
     ...(file.metadata.prevObjectId !== undefined
       ? { oldObjectId: file.metadata.prevObjectId }
       : {}),
@@ -186,7 +187,7 @@ function projectReviewFile(file: DiffFile, sourceLabel: string, duplicateIndex: 
     runtimeId: file.id,
     path: file.path,
     ...(file.previousPath !== undefined ? { previousPath: file.previousPath } : {}),
-    changeKind: identityInput.changeKind as ReviewFileChangeKind,
+    changeKind,
     ...(file.language !== undefined ? { language: file.language } : {}),
     ...(file.agent?.summary !== undefined ? { agentSummary: file.agent.summary } : {}),
     stats: identityInput.stats,

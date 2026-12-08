@@ -6,6 +6,11 @@
  * with whitespace, Git writes three hunks (new lines 1-6, 12-18, 24-30); ignoring whitespace,
  * one hunk (12-18). Both patches are Git's own output with full blob ids, parsed by the real
  * changeset builder, so the two projections share a revision identity and nothing else.
+ *
+ * A third basis delivers the file with no hunks at all, as Hunk projects a file a VCS adapter
+ * reports as whitespace-only: Git's header-only patch with the same blob ids. The fixture's
+ * line-15 edit would keep a real adapter from skipping it; these tests read only the shape each
+ * basis delivers.
  */
 import { changesetFromPatch } from "../../packages/hunk/src/core/changeset/fromPatch";
 import type { DiffFile } from "../../packages/hunk/src/core/changeset/model";
@@ -16,8 +21,11 @@ export const TEST_BASIS_OLD_OBJECT_ID = "37a446ec046c88f53322e1f2ec92d9d8cd738ba
 export const TEST_BASIS_NEW_OBJECT_ID = "1116403f7c4dbc85e9b967f4e9e3739130892fa1";
 export const TEST_BASIS_PATH = "calc.ts";
 
-/** How the test file's diff is shown: every change, or whitespace changes ignored. */
-export type TestDiffBasis = "show" | "ignore-whitespace";
+/**
+ * How the test file's diff is shown: every change, whitespace changes ignored, or the whole file
+ * skipped as whitespace-only.
+ */
+export type TestDiffBasis = "show" | "ignore-whitespace" | "skip-whitespace-only";
 
 /** Which blob ids the test patch declares; anything but `full` leaves the revision unknown. */
 export type TestBasisObjectIds = "full" | "abbreviated" | "none" | "zero-new";
@@ -72,19 +80,21 @@ export function createTestBasisPatch(basis: TestDiffBasis, options: TestBasisFil
           ? `index ${TEST_BASIS_OLD_OBJECT_ID}..${"0".repeat(40)} 100644`
           : undefined;
   const hunks =
-    basis === "show"
-      ? [
-          ...testBasisHunk("@@ -1,6 +1,6 @@", 1, 6, [3]),
-          ...testBasisHunk("@@ -12,7 +12,7 @@ const v11 = 11;", 12, 18, [15]),
-          ...testBasisHunk("@@ -24,7 +24,7 @@ const v23 = 23;", 24, 30, [27]),
-        ]
-      : testBasisHunk("@@ -12,7 +12,7 @@ const v11 = 11;", 12, 18, [15]);
+    basis === "skip-whitespace-only"
+      ? []
+      : basis === "show"
+        ? [
+            ...testBasisHunk("@@ -1,6 +1,6 @@", 1, 6, [3]),
+            ...testBasisHunk("@@ -12,7 +12,7 @@ const v11 = 11;", 12, 18, [15]),
+            ...testBasisHunk("@@ -24,7 +24,7 @@ const v23 = 23;", 24, 30, [27]),
+          ]
+        : testBasisHunk("@@ -12,7 +12,7 @@ const v11 = 11;", 12, 18, [15]);
 
   return [
     `diff --git a/${TEST_BASIS_PATH} b/${TEST_BASIS_PATH}`,
     ...(indexLine !== undefined ? [indexLine] : []),
-    `--- a/${TEST_BASIS_PATH}`,
-    `+++ b/${TEST_BASIS_PATH}`,
+    // Git writes no file headers for a patch without hunks.
+    ...(hunks.length > 0 ? [`--- a/${TEST_BASIS_PATH}`, `+++ b/${TEST_BASIS_PATH}`] : []),
     ...hunks,
     "",
   ].join("\n");

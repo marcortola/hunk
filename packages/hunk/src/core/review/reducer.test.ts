@@ -12,6 +12,7 @@ import {
 } from "../../../../../test/helpers/review-basis-helpers";
 import { planReviewIntent, type ReviewIntent, type ReviewIntentFacts } from "./intents";
 import { reduceReviewState } from "./reducer";
+import { selectNormalizedSelection } from "./selectors";
 import {
   createInitialReviewState,
   isRenderableStoredReviewNote,
@@ -22,6 +23,59 @@ import {
 /** Apply several actions in order, as one dispatch batch would. */
 function reduceAll(state: ReviewState, ...actions: Parameters<typeof reduceReviewState>[1][]) {
   return actions.reduce(reduceReviewState, state);
+}
+
+/** Review the basis test file, with whitespace shown or ignored, as a fresh session would. */
+function createTestBasisState(basis: TestDiffBasis, options: TestBasisFileOptions = {}) {
+  return createInitialReviewState(createTestBasisDocument(basis, options));
+}
+
+/** Plan one intent and apply its actions, as the session host does. */
+function applyTestIntent(state: ReviewState, intent: ReviewIntent, facts: ReviewIntentFacts = {}) {
+  return planReviewIntent(state, intent, facts).actions.reduce(reduceReviewState, state);
+}
+
+/** Store one reviewer note on a new-side line, declared on the given hunk. */
+function addTestUserNote(
+  state: ReviewState,
+  note: { id: string; hunkIndex: number; line: number; parentId?: string },
+) {
+  const fileKey = state.document.files[0]!.key;
+  return applyTestIntent(
+    state,
+    {
+      type: "notes/add-user",
+      fileKey,
+      hunkIndex: note.hunkIndex,
+      body: `note ${note.id}`,
+      ...(note.parentId !== undefined
+        ? { parentId: note.parentId }
+        : { target: { side: "new" as const, line: note.line } }),
+    },
+    { noteId: note.id, timestamp: "2024-01-01T00:00:00.000Z" },
+  );
+}
+
+/** Reload the state onto the basis test file under another basis. */
+function reloadTestBasis(
+  state: ReviewState,
+  basis: TestDiffBasis,
+  options: TestBasisFileOptions = {},
+) {
+  return reduceReviewState(state, {
+    type: "document/reconcile",
+    document: createTestBasisDocument(basis, options),
+  });
+}
+
+/** Each stored note's id, verdict and ownership, in storage order. */
+function testNoteOwnership(state: ReviewState) {
+  return state.userNotes.map(({ note, resolution }) => ({
+    id: note.id,
+    resolution,
+    ownerHunkIndex: note.anchor.ownerHunkIndex,
+    intersectingHunkIndices: note.anchor.intersectingHunkIndices,
+  }));
 }
 
 /** Build a draft whose line is backed by full-source authority rather than a patch row. */
@@ -670,58 +724,6 @@ describe("filter and note visibility", () => {
     ).toBe(true);
   });
 });
-/** Review the basis test file, with whitespace shown or ignored, as a fresh session would. */
-function createTestBasisState(basis: TestDiffBasis, options: TestBasisFileOptions = {}) {
-  return createInitialReviewState(createTestBasisDocument(basis, options));
-}
-
-/** Plan one intent and apply its actions, as the session host does. */
-function applyTestIntent(state: ReviewState, intent: ReviewIntent, facts: ReviewIntentFacts = {}) {
-  return planReviewIntent(state, intent, facts).actions.reduce(reduceReviewState, state);
-}
-
-/** Store one reviewer note on a new-side line, declared on the given hunk. */
-function addTestUserNote(
-  state: ReviewState,
-  note: { id: string; hunkIndex: number; line: number; parentId?: string },
-) {
-  const fileKey = state.document.files[0]!.key;
-  return applyTestIntent(
-    state,
-    {
-      type: "notes/add-user",
-      fileKey,
-      hunkIndex: note.hunkIndex,
-      body: `note ${note.id}`,
-      ...(note.parentId !== undefined
-        ? { parentId: note.parentId }
-        : { target: { side: "new" as const, line: note.line } }),
-    },
-    { noteId: note.id, timestamp: "2024-01-01T00:00:00.000Z" },
-  );
-}
-
-/** Reload the state onto the basis test file under another basis. */
-function reloadTestBasis(
-  state: ReviewState,
-  basis: TestDiffBasis,
-  options: TestBasisFileOptions = {},
-) {
-  return reduceReviewState(state, {
-    type: "document/reconcile",
-    document: createTestBasisDocument(basis, options),
-  });
-}
-
-/** Each stored note's id, verdict and ownership, in storage order. */
-function testNoteOwnership(state: ReviewState) {
-  return state.userNotes.map(({ note, resolution }) => ({
-    id: note.id,
-    resolution,
-    ownerHunkIndex: note.anchor.ownerHunkIndex,
-    intersectingHunkIndices: note.anchor.intersectingHunkIndices,
-  }));
-}
 
 describe("reloads that change only the diff basis", () => {
   // Shown with whitespace, calc.ts has hunks at new lines 1-6, 12-18 and 24-30; ignoring
@@ -825,9 +827,52 @@ describe("reloads that change only the diff basis", () => {
     const shown = showNotes(createTestBasisState("show"));
 
     const edited = reloadTestBasis(shown, "ignore-whitespace", { newObjectId: "f".repeat(40) });
+    const refreshed = reloadTestBasis(edited, "ignore-whitespace", {
+      newObjectId: "f".repeat(40),
+    });
 
     expect(testNoteOwnership(edited)).toEqual(
       testNoteOwnership(shown).map((note) => ({ ...note, resolution: "stale" })),
+    );
+    // The diff did not move on the unchanged reload, so neither does the note.
+    expect(testNoteOwnership(refreshed)).toEqual(testNoteOwnership(edited));
+  });
+
+  test("mark a note stale when its file returns reshaped with unknown blobs", () => {
+    const shown = addTestUserNote(createTestBasisState("show", { ids: "none" }), {
+      id: "edit",
+      hunkIndex: 1,
+      line: 15,
+    });
+
+    const returned = reloadTestBasis(
+      reloadTestBasis(
+        reduceReviewState(shown, { type: "document/reconcile", document: { files: [] } }),
+        "ignore-whitespace",
+        { ids: "none" },
+      ),
+      "show",
+      { ids: "none" },
+    );
+
+    expect(testNoteOwnership(returned).map(({ resolution }) => resolution)).toEqual(["stale"]);
+  });
+
+  test("re-derive ownership when a file returns from absence under another basis", () => {
+    const shown = showNotes(createTestBasisState("show"));
+    const absent = reduceReviewState(shown, {
+      type: "document/reconcile",
+      document: { files: [] },
+    });
+
+    const ignored = reloadTestBasis(absent, "ignore-whitespace");
+
+    expect(testNoteOwnership(ignored).find(({ id }) => id === "edit")).toMatchObject({
+      ownerHunkIndex: 0,
+      intersectingHunkIndices: [0],
+    });
+    expect(reloadTestBasis(ignored, "show").userNotes.map(({ note }) => note.anchor)).toEqual(
+      shown.userNotes.map(({ note }) => note.anchor),
     );
   });
 
@@ -878,7 +923,107 @@ describe("reloads that change only the diff basis", () => {
     expect(reloadTestBasis(onIndent, "show").draftNote).toMatchObject({ hunkIndex: 0, line: 3 });
   });
 
-  test("drop a range draft the reshaped diff no longer covers, and any draft on a real edit", () => {
+  // Intent: an edit or reply composer opened on a line the diff does not draw keeps its body
+  // through the reload that draws the line again and through a refresh whose blobs are unknown.
+  test.each([
+    ["the basis that draws the line", "full", "show"],
+    ["a refresh without blob ids", "none", "ignore-whitespace"],
+  ] as const)(
+    "keep an edit or reply draft on an undrawn line across %s",
+    (_case, ids, reloadTo) => {
+      // Line 3 is a re-indent: ignoring whitespace leaves it in the gap above the only hunk.
+      const ignored = reloadTestBasis(
+        addTestUserNote(createTestBasisState("show", { ids }), {
+          id: "indent-top",
+          hunkIndex: 0,
+          line: 3,
+        }),
+        "ignore-whitespace",
+        { ids },
+      );
+      const draftOn = (intent: ReviewIntent) =>
+        applyTestIntent(applyTestIntent(ignored, intent, { draftId: "draft-1" }), {
+          type: "notes/update-draft",
+          body: "kept across the reload",
+        });
+
+      for (const drafted of [
+        draftOn({ type: "notes/start-edit", noteId: "indent-top" }),
+        draftOn({ type: "notes/start-reply", noteId: "indent-top" }),
+      ]) {
+        expect(reloadTestBasis(drafted, reloadTo, { ids }).draftNote).toMatchObject({
+          kind: drafted.draftNote!.kind,
+          hunkIndex: 0,
+          line: 3,
+          body: "kept across the reload",
+        });
+      }
+    },
+  );
+
+  // Intent: a composer follows its note through a basis-only reload, beside the hunk that owns
+  // its gap or beneath a file left with no hunks, and comes back with its text; a real edit
+  // still drops it.
+  test.each([
+    [
+      "create",
+      (state: ReviewState) =>
+        applyTestIntent(
+          state,
+          {
+            type: "notes/start-draft",
+            fileKey: state.document.files[0]!.key,
+            hunkIndex: 1,
+            target: { side: "new", line: 15 },
+          },
+          { draftId: "draft-1" },
+        ),
+    ],
+    [
+      "edit",
+      (state: ReviewState) =>
+        applyTestIntent(
+          addTestUserNote(state, { id: "note", hunkIndex: 1, line: 15 }),
+          { type: "notes/start-edit", noteId: "note" },
+          { draftId: "draft-1" },
+        ),
+    ],
+    [
+      "reply",
+      (state: ReviewState) =>
+        applyTestIntent(
+          addTestUserNote(state, { id: "note", hunkIndex: 1, line: 15 }),
+          { type: "notes/start-reply", noteId: "note" },
+          { draftId: "draft-1" },
+        ),
+    ],
+  ] as const)("carry a %s draft beneath a file left with no hunks and back", (_kind, start) => {
+    const drafted = applyTestIntent(start(createTestBasisState("show")), {
+      type: "notes/update-draft",
+      body: "kept across the reload",
+    });
+
+    const skipped = reloadTestBasis(drafted, "skip-whitespace-only");
+    const shown = reloadTestBasis(skipped, "show");
+
+    expect(skipped.document.files[0]!.hunks).toEqual([]);
+    expect(skipped.draftNote).toMatchObject({
+      hunkIndex: 0,
+      line: 15,
+      body: "kept across the reload",
+    });
+    expect(shown.draftNote).toMatchObject({
+      hunkIndex: 1,
+      line: 15,
+      body: "kept across the reload",
+    });
+    expect(shown.draftNote?.anchor?.ownerHunkIndex).toBe(1);
+    expect(
+      reloadTestBasis(drafted, "skip-whitespace-only", { newObjectId: "f".repeat(40) }).draftNote,
+    ).toBeNull();
+  });
+
+  test("carry a range draft to its gap owner and back, and save a draft beneath a hunkless file", () => {
     const shown = createTestBasisState("show");
     const fileKey = shown.document.files[0]!.key;
     const rangeDraft = applyTestIntent(
@@ -891,13 +1036,42 @@ describe("reloads that change only the diff basis", () => {
       },
       { draftId: "draft-range" },
     );
+
+    const ignored = reloadTestBasis(rangeDraft, "ignore-whitespace");
+    const saved = applyTestIntent(
+      applyTestIntent(reloadTestBasis(rangeDraft, "skip-whitespace-only"), {
+        type: "notes/update-draft",
+        body: "saved without hunks",
+      }),
+      { type: "notes/create-user", consumeDraft: true },
+      { noteId: "saved", timestamp: "2024-01-01T00:00:00.000Z" },
+    );
+
+    expect(ignored.draftNote).toMatchObject({ hunkIndex: 0, targetKind: "range" });
+    expect(ignored.draftNote?.anchor).toMatchObject({ newRange: [2, 4], ownerHunkIndex: 0 });
+    expect(reloadTestBasis(ignored, "show").draftNote?.anchor).toEqual(
+      rangeDraft.draftNote?.anchor,
+    );
+    expect(saved.draftNote).toBeNull();
+    expect(saved.userNotes.map(({ note }) => note.anchor.newRange)).toEqual([[2, 4]]);
+    expect(reviewNotePlacement(saved.userNotes[0]!.note, saved.document.files[0]!)).toEqual({
+      kind: "file",
+    });
+  });
+
+  test("drop any draft on a real edit", () => {
+    const shown = createTestBasisState("show");
     const lineDraft = applyTestIntent(
       shown,
-      { type: "notes/start-draft", fileKey, hunkIndex: 1, target: { side: "new", line: 15 } },
+      {
+        type: "notes/start-draft",
+        fileKey: shown.document.files[0]!.key,
+        hunkIndex: 1,
+        target: { side: "new", line: 15 },
+      },
       { draftId: "draft-line" },
     );
 
-    expect(reloadTestBasis(rangeDraft, "ignore-whitespace").draftNote).toBeNull();
     expect(
       reloadTestBasis(lineDraft, "ignore-whitespace", { newObjectId: "f".repeat(40) }).draftNote,
     ).toBeNull();
@@ -916,6 +1090,32 @@ describe("reloads that change only the diff basis", () => {
     expect(shown.selection).toEqual({ fileKey, hunkIndex: 1 });
     expect(shown.reveal).toEqual(ignored.reveal);
     expect(backAtEdit.selection).toEqual({ fileKey, hunkIndex: 0 });
+  });
+
+  test("return the selection and active note to their hunk after a round trip without hunks", () => {
+    const shown = addTestUserNote(createTestBasisState("show"), {
+      id: "indent-bottom",
+      hunkIndex: 2,
+      line: 27,
+    });
+    const fileKey = shown.document.files[0]!.key;
+    const selected = reduceReviewState(shown, {
+      type: "selection/select",
+      fileKey,
+      hunkIndex: 2,
+      activeNoteId: "indent-bottom",
+      reveal: { anchor: "hunk", scrollToNote: true },
+    });
+
+    const skipped = reloadTestBasis(selected, "skip-whitespace-only");
+    const back = reloadTestBasis(skipped, "show");
+
+    expect(skipped.selection).toEqual({ fileKey, hunkIndex: 0 });
+    // Neither selection needs a repair, which would clear the active note.
+    expect(selectNormalizedSelection(skipped)).toEqual(skipped.selection);
+    expect(back.selection).toEqual({ fileKey, hunkIndex: 2 });
+    expect(selectNormalizedSelection(back)).toEqual(back.selection);
+    expect(back.activeNoteId).toBe("indent-bottom");
   });
 
   test("keep loaded source but close expanded gaps", () => {
