@@ -528,15 +528,28 @@ export function formatReviewOutput(review: SessionReview) {
   ].join("\n");
 }
 
+/**
+ * Describe where a navigation landed. A result without a selected hunk landed on a hunkless
+ * file, which has no hunk number to print; a comment the session did not show there (agent
+ * notes hidden) is reported as not revealed rather than implied by the focus.
+ */
 export function formatNavigationOutput(
   selector: SessionSelectorInput,
   result: NavigatedSelectionResult,
+  request: Pick<SessionNavigateCommandInput, "commentId"> = {},
 ) {
+  const where = result.selectedHunk ? `hunk ${result.hunkIndex + 1}` : "(no diff hunks)";
+  if (result.revealed === "note") {
+    return `Revealed the note in ${formatSessionPath(result.filePath)} ${where} of ${formatSessionSelector(selector)}.\n`;
+  }
+
   if (result.revealed === "line" && result.line !== undefined) {
     return `Revealed ${formatSessionPath(result.filePath)}:${result.line} (${result.side}) in hunk ${result.hunkIndex + 1} of ${formatSessionSelector(selector)}.\n`;
   }
 
-  return `Focused ${formatSessionPath(result.filePath)} hunk ${result.hunkIndex + 1} in ${formatSessionSelector(selector)}.\n`;
+  const unrevealed =
+    request.commentId !== undefined && !result.selectedHunk ? " The note was not revealed." : "";
+  return `Focused ${formatSessionPath(result.filePath)} ${where} in ${formatSessionSelector(selector)}.${unrevealed}\n`;
 }
 
 export function formatReloadOutput(selector: SessionSelectorInput, result: ReloadedSessionResult) {
@@ -580,6 +593,35 @@ export function formatCommentApplyOutput(
   ].join("\n")}`;
 }
 
+/** Name the hunk a note summary hangs in, or say it hangs beneath a hunkless file's row. */
+function formatSummaryHunk(summary: { hunkIndex?: number; placement?: "file" }) {
+  return summary.placement === "file" || summary.hunkIndex === undefined
+    ? "none (file-level note)"
+    : String(summary.hunkIndex + 1);
+}
+
+/**
+ * Name the lines a file-level note keeps its anchor on, since no hunk locates it. A line note
+ * keeps only its own side's range, so each range present names the side it was written on; a
+ * range spanning both sides names both.
+ */
+function formatFileLevelNoteLines(note: SessionReviewNoteSummary) {
+  if (note.placement !== "file") return "";
+  const sides = [
+    ["old", note.oldRange],
+    ["new", note.newRange],
+  ] as const;
+  return sides
+    .map(([side, range]) =>
+      !range
+        ? ""
+        : range[0] === range[1]
+          ? `, ${side} line ${range[0]}`
+          : `, ${side} lines ${range[0]}-${range[1]}`,
+    )
+    .join("");
+}
+
 export function formatCommentListOutput(
   selector: SessionSelectorInput,
   comments: SessionLiveCommentSummary[],
@@ -592,7 +634,7 @@ export function formatCommentListOutput(
     .map((comment) =>
       [
         `${comment.commentId}  ${formatSessionPath(comment.filePath)}:${comment.line} (${comment.side})`,
-        `  hunk: ${comment.hunkIndex + 1}`,
+        `  hunk: ${formatSummaryHunk(comment)}`,
         `  summary: ${comment.summary}`,
         ...(comment.author ? [`  author: ${comment.author}`] : []),
       ].join("\n"),
@@ -620,7 +662,9 @@ export function formatNoteListOutput(
     .map((note) =>
       [
         `${note.noteId}  ${formatSessionPath(note.filePath)} [${note.source}]`,
-        ...(note.hunkIndex !== undefined ? [`  hunk: ${note.hunkIndex + 1}`] : []),
+        ...(note.hunkIndex !== undefined || note.placement === "file"
+          ? [`  hunk: ${formatSummaryHunk(note)}${formatFileLevelNoteLines(note)}`]
+          : []),
         `  body: ${note.body}`,
         ...(note.author ? [`  author: ${note.author}`] : []),
       ].join("\n"),

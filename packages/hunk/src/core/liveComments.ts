@@ -7,7 +7,11 @@ import {
   reviewHunkIndexForLine,
   type ReviewHunkSpan,
 } from "./review/geometry";
-import type { ReviewStoredNote } from "./review/state";
+import {
+  reviewFileLevelNoteRefusal,
+  reviewFileHasHunks,
+  type ReviewStoredNote,
+} from "./review/state";
 
 export type DiffSide = "old" | "new";
 
@@ -93,6 +97,10 @@ export function resolveCommentTarget(
     line?: number;
   },
 ): ResolvedCommentTarget {
+  if (!reviewFileHasHunks(file.metadata)) {
+    throw new Error(reviewFileLevelNoteRefusal(input.filePath, "create"));
+  }
+
   if (input.hunkIndex !== undefined) {
     const hunk = file.metadata.hunks[input.hunkIndex];
     if (!hunk) {

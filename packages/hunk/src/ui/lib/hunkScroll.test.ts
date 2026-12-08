@@ -3,6 +3,7 @@ import {
   computeHunkRevealScrollTop,
   computeLineAlignmentScrollTop,
   computeLineRevealScrollTop,
+  noteRevealExtent,
 } from "./hunkScroll";
 
 describe("computeHunkRevealScrollTop", () => {
@@ -179,5 +180,17 @@ describe("computeLineRevealScrollTop", () => {
         scrollOff: 5,
       }),
     ).toBe(0);
+  });
+});
+
+describe("noteRevealExtent", () => {
+  // Intent: revealing a hunkless file's note keeps the message it explains on screen, unless
+  // that would push the card's own top out of view.
+  test("frames a file-level note with its message row only while both fit", () => {
+    const note = { top: 12, height: 4, leadTop: 10 };
+
+    expect(noteRevealExtent(note, 20)).toEqual({ top: 10, height: 6 });
+    expect(noteRevealExtent(note, 5)).toEqual({ top: 12, height: 4 });
+    expect(noteRevealExtent({ top: 12, height: 4 }, 20)).toEqual({ top: 12, height: 4 });
   });
 });

@@ -47,7 +47,8 @@ export type PlannedReviewRow =
       key: string;
       stableKey: string;
       fileId: string;
-      hunkIndex: number;
+      /** The owner hunk the card hangs in, absent for a file-level note on a hunkless file. */
+      hunkIndex?: number;
       annotationId: string;
       annotation: AgentAnnotation;
       note: VisibleAgentNote;
@@ -531,4 +532,49 @@ export function buildReviewRenderPlan({
   }
 
   return plannedRows;
+}
+
+/**
+ * Build the note rows a hunkless file draws beneath its message row.
+ *
+ * A mode-only, rename-only, or whitespace-only file renders no diff rows, so its notes have no
+ * line to hang from: they stack beneath the file's row as file-level notes, in the order the
+ * caller lists them (sidecar annotations first, then stored notes in thread order). Each card
+ * keeps its line anchor for its label but carries no hunk index, since the file has none.
+ */
+export function buildFileLevelNoteRows({
+  fileId,
+  visibleAgentNotes = EMPTY_VISIBLE_AGENT_NOTES,
+}: {
+  fileId: string;
+  visibleAgentNotes?: VisibleAgentNote[];
+}): PlannedReviewRow[] {
+  // A card counts among the notes on its own anchor line, as a hunk's cards count per row, so
+  // a lone note never reads as one of several.
+  const anchorKey = (note: VisibleAgentNote) => {
+    const { side, line } = reviewNoteAnchorLine(note);
+    return `${side}:${line}`;
+  };
+  const countByAnchor = new Map<string, number>();
+  for (const note of visibleAgentNotes) {
+    countByAnchor.set(anchorKey(note), (countByAnchor.get(anchorKey(note)) ?? 0) + 1);
+  }
+
+  const seenByAnchor = new Map<string, number>();
+  return visibleAgentNotes.map((note): PlannedReviewRow => {
+    const key = anchorKey(note);
+    const noteIndex = seenByAnchor.get(key) ?? 0;
+    seenByAnchor.set(key, noteIndex + 1);
+    return {
+      kind: "inline-note",
+      key: `inline-note:${note.id}:file:${fileId}`,
+      stableKey: inlineNoteStableKey(note.id),
+      fileId,
+      annotationId: note.id,
+      annotation: note.annotation,
+      note,
+      noteCount: countByAnchor.get(key) ?? 1,
+      noteIndex,
+    };
+  });
 }

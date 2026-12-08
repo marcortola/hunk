@@ -2217,14 +2217,12 @@ describe("useTerminalReview", () => {
       {
         kind: "note",
         fileId: file.id,
-        hunkIndex: first.hunkIndex,
         noteId: "root",
         stableKey: "inline-note:root-card",
       },
       {
         kind: "note",
         fileId: file.id,
-        hunkIndex: first.hunkIndex,
         noteId: "reply",
         stableKey: "inline-note:reply-card",
       },

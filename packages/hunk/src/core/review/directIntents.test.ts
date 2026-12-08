@@ -108,6 +108,42 @@ describe("notes/add-user", () => {
       "note-id-conflict",
     );
   });
+
+  // Intent: a hunkless file shows the notes it has but takes no new one, root or reply, since
+  // every note anchors in a hunk; a note it already has still takes a direct edit.
+  test("refuses new notes and replies on a hunkless file but still edits its notes", () => {
+    const state = {
+      ...createTestReviewState(),
+      liveNotes: [createTestStoredNote({ id: "live:1", fileKey: "alpha", line: 2 })],
+    };
+    state.document.files[0]!.hunks = [];
+    const store = createTestStore(state);
+    const path = state.document.files[0]!.path;
+    const refusals = [
+      [
+        { type: "notes/add-user", fileKey: "alpha", hunkIndex: 0, body: "new" },
+        `${path} has no diff hunks, so it cannot take a new note.`,
+      ],
+      [
+        { type: "notes/add-user", fileKey: "alpha", hunkIndex: 0, parentId: "live:1", body: "re" },
+        `${path} has no diff hunks, so you cannot reply to its notes; you can still delete them.`,
+      ],
+    ] as const;
+    for (const [intent, message] of refusals) {
+      expect(() => applyReviewIntent(store, intent, FACTS)).toThrow(
+        new ReviewIntentPlanningError("hunk-not-found", message),
+      );
+    }
+
+    store.dispatch({
+      type: "notes/add-user",
+      note: createTestStoredNote({ id: "mine", fileKey: "alpha", source: "user", editable: true }),
+    });
+    expect(
+      applyReviewIntent(store, { type: "notes/edit-user", noteId: "mine", body: "kept" }, FACTS)
+        .note.note.summary,
+    ).toBe("kept");
+  });
 });
 
 describe("notes/edit-user", () => {

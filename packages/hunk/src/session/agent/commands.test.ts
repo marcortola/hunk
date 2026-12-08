@@ -857,7 +857,12 @@ describe("session command compatibility checks", () => {
             expect(input.selector).toEqual(selector);
             expect(input.filePath).toBe("README.md");
             expect(input.hunkNumber).toBe(1);
-            return { fileId: "file-1", filePath: "README.md", hunkIndex: 0 };
+            return {
+              fileId: "file-1",
+              filePath: "README.md",
+              hunkIndex: 0,
+              selectedHunk: { index: 0 },
+            };
           },
           listComments: async (input) => {
             calls.push("comment-list");

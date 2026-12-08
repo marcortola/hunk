@@ -26,6 +26,7 @@ import {
   formatHighlightOutput,
   formatListOutput,
   formatNavigationOutput,
+  formatNoteListOutput,
   formatReloadOutput,
   formatRemoveCommentOutput,
   formatReviewOutput,
@@ -576,8 +577,26 @@ describe("Hunk session CLI formatters", () => {
         fileId: "file-1",
         filePath: "src/app.ts",
         hunkIndex: 1,
+        selectedHunk: { index: 1 },
       }),
     ).toBe("Focused src/app.ts hunk 2 in session session-1.\n");
+    // A note on a hunkless file names no hunk, since the file has none.
+    expect(
+      formatNavigationOutput(selector, {
+        fileId: "file-1",
+        filePath: "bin/run.sh",
+        hunkIndex: 0,
+        revealed: "note",
+      }),
+    ).toBe("Revealed the note in bin/run.sh (no diff hunks) of session session-1.\n");
+    // A hidden note on a hunkless file leaves only the file focused: no hunk number, no reveal.
+    expect(
+      formatNavigationOutput(
+        selector,
+        { fileId: "file-1", filePath: "bin/run.sh", hunkIndex: 0 },
+        { commentId: "comment-1" },
+      ),
+    ).toBe("Focused bin/run.sh (no diff hunks) in session session-1. The note was not revealed.\n");
 
     expect(
       formatReloadOutput(selector, {
@@ -655,6 +674,46 @@ describe("Hunk session CLI formatters", () => {
     ).toBe(
       "comment-3  src/app.ts:20 (new)\n  hunk: 2\n  summary: Check this branch\n  author: pi\n",
     );
+    // A note on a file with no hunks lists as file-level, with the lines its anchor keeps on
+    // each side it was written on.
+    const { hunkIndex: _hunkIndex, ...fileLevelComment } = createTestSessionLiveComment({
+      commentId: "comment-4",
+      filePath: "bin/run.sh",
+      placement: "file",
+      line: 2,
+      summary: "Mode change",
+    });
+    expect(formatCommentListOutput(selector, [fileLevelComment])).toBe(
+      "comment-4  bin/run.sh:2 (new)\n  hunk: none (file-level note)\n  summary: Mode change\n",
+    );
+    expect(
+      formatNoteListOutput(selector, [
+        {
+          noteId: "note-1",
+          source: "user",
+          filePath: "bin/run.sh",
+          placement: "file",
+          newRange: [14, 14],
+          body: "Why executable?",
+          createdAt: "2026-03-22T00:00:00.000Z",
+          editable: false,
+        },
+        {
+          noteId: "note-2",
+          source: "agent",
+          filePath: "bin/run.sh",
+          placement: "file",
+          oldRange: [3, 4],
+          newRange: [3, 5],
+          body: "Spans both sides",
+          createdAt: "2026-03-22T00:00:00.000Z",
+          editable: false,
+        },
+      ]),
+    ).toBe(
+      "note-1  bin/run.sh [user]\n  hunk: none (file-level note), new line 14\n  body: Why executable?\n\n" +
+        "note-2  bin/run.sh [agent]\n  hunk: none (file-level note), old lines 3-4, new lines 3-5\n  body: Spans both sides\n",
+    );
 
     expect(
       formatRemoveCommentOutput(selector, {
@@ -687,6 +746,7 @@ describe("Hunk session CLI formatters", () => {
         fileId: "file-1",
         filePath: "src/app.ts",
         hunkIndex: 1,
+        selectedHunk: { index: 1 },
         revealed: "line",
         side: "new",
         line: 42,
@@ -698,6 +758,7 @@ describe("Hunk session CLI formatters", () => {
         fileId: "file-1",
         filePath: "src/app.ts",
         hunkIndex: 1,
+        selectedHunk: { index: 1 },
         revealed: "hunk",
         side: "new",
         line: 42,

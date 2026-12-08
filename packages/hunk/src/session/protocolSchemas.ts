@@ -315,33 +315,55 @@ const reviewFileSchema = fileSummarySchema.extend({
   patch: z.string().optional(),
   hunks: z.array(reviewHunkSchema),
 });
-const liveCommentSchema = z.strictObject({
-  commentId: z.string(),
-  parentId: z.string().optional(),
-  filePath: z.string(),
-  hunkIndex: nonnegative,
-  side: sideSchema,
-  line: positive,
-  summary: z.string(),
-  rationale: z.string().optional(),
-  author: z.string().optional(),
-  createdAt: z.string(),
-});
-const reviewNoteSchema = z.strictObject({
-  noteId: z.string(),
-  parentId: z.string().optional(),
-  source: z.enum(["ai", "agent", "user"]),
-  filePath: z.string(),
-  hunkIndex: nonnegative.optional(),
-  oldRange: lineRangeSchema.optional(),
-  newRange: lineRangeSchema.optional(),
-  body: z.string(),
-  title: z.string().optional(),
-  author: z.string().optional(),
-  createdAt: z.string(),
-  updatedAt: z.string().optional(),
-  editable: z.boolean(),
-});
+
+/**
+ * Require a note summary to name at most one location: an owner hunk, or file-level placement on
+ * a hunkless file. A live comment always names one, as `parseNotePlacementFields` in
+ * `broker/wire.ts` requires of the snapshot it decodes.
+ */
+function hasOneNotePlacement(required: boolean) {
+  return (summary: { hunkIndex?: number; placement?: "file" }) =>
+    summary.placement === undefined
+      ? !required || summary.hunkIndex !== undefined
+      : summary.hunkIndex === undefined;
+}
+
+const NOTE_PLACEMENT_MESSAGE =
+  "A note names its hunk or its file-level placement, never both; a live comment names one.";
+
+const liveCommentSchema = z
+  .strictObject({
+    commentId: z.string(),
+    parentId: z.string().optional(),
+    filePath: z.string(),
+    hunkIndex: nonnegative.optional(),
+    placement: z.literal("file").optional(),
+    side: sideSchema,
+    line: positive,
+    summary: z.string(),
+    rationale: z.string().optional(),
+    author: z.string().optional(),
+    createdAt: z.string(),
+  })
+  .refine(hasOneNotePlacement(true), { message: NOTE_PLACEMENT_MESSAGE });
+const reviewNoteSchema = z
+  .strictObject({
+    noteId: z.string(),
+    parentId: z.string().optional(),
+    source: z.enum(["ai", "agent", "user"]),
+    filePath: z.string(),
+    hunkIndex: nonnegative.optional(),
+    placement: z.literal("file").optional(),
+    oldRange: lineRangeSchema.optional(),
+    newRange: lineRangeSchema.optional(),
+    body: z.string(),
+    title: z.string().optional(),
+    author: z.string().optional(),
+    createdAt: z.string(),
+    updatedAt: z.string().optional(),
+    editable: z.boolean(),
+  })
+  .refine(hasOneNotePlacement(false), { message: NOTE_PLACEMENT_MESSAGE });
 const snapshotSchema = z.strictObject({
   updatedAt: z.string(),
   state: z.strictObject({
@@ -431,7 +453,7 @@ export const hunkCommandResultSchemas = {
     filePath: z.string(),
     hunkIndex: nonnegative,
     selectedHunk: selectedHunkSchema.optional(),
-    revealed: z.enum(["line", "hunk"]).optional(),
+    revealed: z.enum(["line", "hunk", "note"]).optional(),
     side: sideSchema.optional(),
     line: positive.optional(),
   }),

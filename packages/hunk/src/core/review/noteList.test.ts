@@ -41,6 +41,25 @@ describe("selectReviewNoteList", () => {
     expect(list[1]!.threads.map((thread) => thread.root.note.id)).toEqual(["live-beta"]);
   });
 
+  // Intent: a file that renders no hunks still lists the notes it carries, as file-level notes.
+  test("lists a hunkless file's sidecar and stored notes as file-level threads", () => {
+    const state = {
+      ...createTestReviewState(["alpha"], { showAgentNotes: true }),
+      liveNotes: [createTestStoredNote({ id: "live", fileKey: "alpha", hunkIndex: 1, line: 14 })],
+    };
+    state.document.files[0]!.hunks = [];
+    const list = selectReviewNoteList(state, [
+      { note: createTestSidecarNote("sidecar", "alpha", 3), resolution: "active" },
+    ]);
+
+    expect(
+      list[0]!.threads.map((thread) => [thread.root.note.id, thread.placement, thread.line]),
+    ).toEqual([
+      ["sidecar", { kind: "file" }, 3],
+      ["live", { kind: "file" }, 14],
+    ]);
+  });
+
   test("applies the visibility policy and marks stale notes", () => {
     const state = {
       ...createTestReviewState(["alpha"]),

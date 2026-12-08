@@ -30,6 +30,7 @@ import {
 } from "../../core/review/selectors";
 import {
   isRenderableStoredReviewNote,
+  reviewFileHasHunks,
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
   type ReviewState,
@@ -139,6 +140,19 @@ export function buildReviewSessionAnnotationIndex(
   );
 }
 
+/**
+ * Say where one note hangs for a snapshot summary: its stored owner hunk, or `placement: "file"`
+ * for a file-level note on a file with no hunks, which has no hunk index to report.
+ */
+function notePlacementFields(
+  file: DiffFile,
+  note: Pick<ReviewNote, "anchor">,
+): { hunkIndex: number } | { placement: "file" } {
+  return reviewFileHasHunks(file.metadata)
+    ? { hunkIndex: reviewNoteOwnerHunkIndex(note) }
+    : { placement: "file" };
+}
+
 /** Format one live note as the live-comment summary a snapshot carries. */
 function liveCommentSummary(file: DiffFile, note: ReviewNote): SessionLiveCommentSummary {
   const anchorLine = reviewNoteAnchorLine(note);
@@ -146,7 +160,7 @@ function liveCommentSummary(file: DiffFile, note: ReviewNote): SessionLiveCommen
     commentId: note.id,
     ...(note.parentId ? { parentId: note.parentId } : {}),
     filePath: file.path,
-    hunkIndex: reviewNoteOwnerHunkIndex(note),
+    ...notePlacementFields(file, note),
     side: anchorLine.side,
     line: anchorLine.line,
     summary: note.summary,
@@ -166,7 +180,7 @@ function storedReviewNoteSummary(file: DiffFile, note: ReviewNote): SessionRevie
     ...(note.parentId ? { parentId: note.parentId } : {}),
     source,
     filePath: file.path,
-    hunkIndex: reviewNoteOwnerHunkIndex(note),
+    ...notePlacementFields(file, note),
     oldRange: ranges.oldRange,
     newRange: ranges.newRange,
     body: noteBody(note),
@@ -265,6 +279,8 @@ export function buildSessionNoteSummaries(
         noteId: annotation.id ?? `${source}:${file.id}:${index}`,
         source,
         filePath: file.path,
+        // A sidecar summary names no hunk, but a file-level one says so, as stored notes do.
+        ...(reviewFileHasHunks(file.metadata) ? {} : { placement: "file" as const }),
         oldRange: annotation.oldRange,
         newRange: annotation.newRange,
         body: noteBody(annotation),

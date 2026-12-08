@@ -323,7 +323,7 @@
         "selectedHunkNewRange": [1, 1],
         "showAgentNotes": true,
         "noteMarkupWidth": 72,
-        "liveCommentCount": 2,
+        "liveCommentCount": 3,
         "liveComments": [
           {
             "commentId": "comment-1",
@@ -347,9 +347,18 @@
             "author": "agent",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "parentId": "comment-1"
+          },
+          {
+            "commentId": "comment-3",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "side": "new",
+            "line": 4,
+            "summary": "File-level live comment",
+            "createdAt": "2026-01-01T00:00:00.000Z"
           }
         ],
-        "reviewNoteCount": 2,
+        "reviewNoteCount": 3,
         "reviewNotes": [
           {
             "noteId": "note-1",
@@ -379,6 +388,16 @@
             "updatedAt": "2026-01-01T00:00:00.000Z",
             "editable": false,
             "parentId": "note-1"
+          },
+          {
+            "noteId": "note-3",
+            "source": "user",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "newRange": [4, 4],
+            "body": "A file-level user note",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "editable": true
           }
         ],
         "reviewPublication": {
@@ -846,7 +865,7 @@
         "selectedHunkNewRange": [1, 1],
         "showAgentNotes": true,
         "noteMarkupWidth": 72,
-        "liveCommentCount": 2,
+        "liveCommentCount": 3,
         "liveComments": [
           {
             "commentId": "comment-1",
@@ -870,9 +889,18 @@
             "author": "agent",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "parentId": "comment-1"
+          },
+          {
+            "commentId": "comment-3",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "side": "new",
+            "line": 4,
+            "summary": "File-level live comment",
+            "createdAt": "2026-01-01T00:00:00.000Z"
           }
         ],
-        "reviewNoteCount": 2,
+        "reviewNoteCount": 3,
         "reviewNotes": [
           {
             "noteId": "note-1",
@@ -902,6 +930,16 @@
             "updatedAt": "2026-01-01T00:00:00.000Z",
             "editable": false,
             "parentId": "note-1"
+          },
+          {
+            "noteId": "note-3",
+            "source": "user",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "newRange": [4, 4],
+            "body": "A file-level user note",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "editable": true
           }
         ],
         "reviewPublication": {
@@ -1230,7 +1268,7 @@
         "selectedHunkNewRange": [1, 1],
         "showAgentNotes": true,
         "noteMarkupWidth": 72,
-        "liveCommentCount": 2,
+        "liveCommentCount": 3,
         "liveComments": [
           {
             "commentId": "comment-1",
@@ -1254,9 +1292,18 @@
             "author": "agent",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "parentId": "comment-1"
+          },
+          {
+            "commentId": "comment-3",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "side": "new",
+            "line": 4,
+            "summary": "File-level live comment",
+            "createdAt": "2026-01-01T00:00:00.000Z"
           }
         ],
-        "reviewNoteCount": 2,
+        "reviewNoteCount": 3,
         "reviewNotes": [
           {
             "noteId": "note-1",
@@ -1286,6 +1333,16 @@
             "updatedAt": "2026-01-01T00:00:00.000Z",
             "editable": false,
             "parentId": "note-1"
+          },
+          {
+            "noteId": "note-3",
+            "source": "user",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "newRange": [4, 4],
+            "body": "A file-level user note",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "editable": true
           }
         ],
         "reviewPublication": {
@@ -1642,7 +1699,7 @@
         "selectedHunkNewRange": [1, 1],
         "showAgentNotes": true,
         "noteMarkupWidth": 72,
-        "liveCommentCount": 2,
+        "liveCommentCount": 3,
         "liveComments": [
           {
             "commentId": "comment-1",
@@ -1666,9 +1723,18 @@
             "author": "agent",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "parentId": "comment-1"
+          },
+          {
+            "commentId": "comment-3",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "side": "new",
+            "line": 4,
+            "summary": "File-level live comment",
+            "createdAt": "2026-01-01T00:00:00.000Z"
           }
         ],
-        "reviewNoteCount": 2,
+        "reviewNoteCount": 3,
         "reviewNotes": [
           {
             "noteId": "note-1",
@@ -1698,6 +1764,16 @@
             "updatedAt": "2026-01-01T00:00:00.000Z",
             "editable": false,
             "parentId": "note-1"
+          },
+          {
+            "noteId": "note-3",
+            "source": "user",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "newRange": [4, 4],
+            "body": "A file-level user note",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "editable": true
           }
         ],
         "reviewPublication": {
@@ -2054,7 +2130,7 @@
         "selectedHunkNewRange": [1, 1],
         "showAgentNotes": true,
         "noteMarkupWidth": 72,
-        "liveCommentCount": 2,
+        "liveCommentCount": 3,
         "liveComments": [
           {
             "commentId": "comment-1",
@@ -2078,9 +2154,18 @@
             "author": "agent",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "parentId": "comment-1"
+          },
+          {
+            "commentId": "comment-3",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "side": "new",
+            "line": 4,
+            "summary": "File-level live comment",
+            "createdAt": "2026-01-01T00:00:00.000Z"
           }
         ],
-        "reviewNoteCount": 2,
+        "reviewNoteCount": 3,
         "reviewNotes": [
           {
             "noteId": "note-1",
@@ -2110,6 +2195,16 @@
             "updatedAt": "2026-01-01T00:00:00.000Z",
             "editable": false,
             "parentId": "note-1"
+          },
+          {
+            "noteId": "note-3",
+            "source": "user",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "newRange": [4, 4],
+            "body": "A file-level user note",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "editable": true
           }
         ],
         "reviewPublication": {
@@ -2442,7 +2537,7 @@
         "selectedHunkNewRange": [1, 1],
         "showAgentNotes": true,
         "noteMarkupWidth": 72,
-        "liveCommentCount": 2,
+        "liveCommentCount": 3,
         "liveComments": [
           {
             "commentId": "comment-1",
@@ -2466,9 +2561,18 @@
             "author": "agent",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "parentId": "comment-1"
+          },
+          {
+            "commentId": "comment-3",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "side": "new",
+            "line": 4,
+            "summary": "File-level live comment",
+            "createdAt": "2026-01-01T00:00:00.000Z"
           }
         ],
-        "reviewNoteCount": 2,
+        "reviewNoteCount": 3,
         "reviewNotes": [
           {
             "noteId": "note-1",
@@ -2498,6 +2602,16 @@
             "updatedAt": "2026-01-01T00:00:00.000Z",
             "editable": false,
             "parentId": "note-1"
+          },
+          {
+            "noteId": "note-3",
+            "source": "user",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "newRange": [4, 4],
+            "body": "A file-level user note",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "editable": true
           }
         ],
         "reviewPublication": {
@@ -2662,7 +2776,7 @@
         "selectedHunkNewRange": [1, 1],
         "showAgentNotes": true,
         "noteMarkupWidth": 72,
-        "liveCommentCount": 2,
+        "liveCommentCount": 3,
         "liveComments": [
           {
             "commentId": "comment-1",
@@ -2686,9 +2800,18 @@
             "author": "agent",
             "createdAt": "2026-01-01T00:00:00.000Z",
             "parentId": "comment-1"
+          },
+          {
+            "commentId": "comment-3",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "side": "new",
+            "line": 4,
+            "summary": "File-level live comment",
+            "createdAt": "2026-01-01T00:00:00.000Z"
           }
         ],
-        "reviewNoteCount": 2,
+        "reviewNoteCount": 3,
         "reviewNotes": [
           {
             "noteId": "note-1",
@@ -2718,6 +2841,16 @@
             "updatedAt": "2026-01-01T00:00:00.000Z",
             "editable": false,
             "parentId": "note-1"
+          },
+          {
+            "noteId": "note-3",
+            "source": "user",
+            "filePath": "src/spaced.ts",
+            "placement": "file",
+            "newRange": [4, 4],
+            "body": "A file-level user note",
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "editable": true
           }
         ],
         "reviewPublication": {

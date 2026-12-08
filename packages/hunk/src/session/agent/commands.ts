@@ -228,7 +228,7 @@ export async function runSessionCommand(input: SessionCommandInput) {
         selector: normalizedSelector!,
       });
       return renderOutput(input.output, { result }, () =>
-        formatNavigationOutput(input.selector, result),
+        formatNavigationOutput(input.selector, result, input),
       );
     }
     case "reload": {

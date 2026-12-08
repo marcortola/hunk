@@ -88,6 +88,7 @@ hunk session navigate --repo . --prev-comment
 - `--new-line` / `--old-line` are 1-based line numbers on that diff side
 - A line target lands the user's viewport on that exact line (falling back to its hunk when the line is inside a collapsed region); `--hunk` lands on the hunk
 - Use either `--next-comment` or `--prev-comment`, not both
+- `--next-comment` and `--prev-comment` walk annotated hunks, so they skip file-level comments on a file with no diff hunks; `--comment <id>` reaches one and makes it the active note, or, when that note is hidden, focuses the file and says the note was not revealed
 
 ### Reload
 
@@ -140,6 +141,7 @@ printf '%s\n' '{"comments":[{"filePath":"README.md","newLine":103,"summary":"Tig
 - `comment apply` items require `summary` plus either `replyTo` by itself or `filePath` with exactly one target such as `hunk`, `hunkNumber`, `oldLine`, or `newLine`
 - `comment apply` reads a JSON batch from stdin and validates the full batch before mutating the live session
 - `comment list` and `comment clear` accept optional `--file`
+- A file with no diff hunks (a mode-only, rename-only, or whitespace-only change) keeps the notes it already has as file-level notes: `comment list` shows them with no hunk (`placement: "file"` in `--json`), and `comment add` or a reply on that file fails
 - Quote `--summary` and `--rationale` defensively in the shell
 
 ### Attention marks

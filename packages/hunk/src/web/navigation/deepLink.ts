@@ -28,9 +28,13 @@ import {
 } from "../../core/review/expansion";
 import { reviewHunkRange } from "../../core/review/geometry";
 import { REVIEW_FILE_JUMP_HUNK_INDEX } from "../../core/review/navigation";
-import { reviewFileMatchesFilter, selectStoredReviewNoteById } from "../../core/review/selectors";
 import {
-  reviewNoteOwnerHunkIndex,
+  reviewFileMatchesFilter,
+  reviewNoteSelectionHunkIndex,
+  selectStoredReviewNoteById,
+} from "../../core/review/selectors";
+import {
+  reviewNotePlacement,
   reviewNoteVisibleByPolicy,
   type ReviewState,
 } from "../../core/review/state";
@@ -198,11 +202,13 @@ export function resolveReviewAddress(
         line: address.line,
       };
     case "note": {
+      // The selection that lands on a note is the one navigation walks to: its current hunk, or
+      // a hunkless file's jump hunk, never a stored owner the file no longer has.
       const entry = selectStoredReviewNoteById(state, address.noteId);
       if (!entry || entry.note.fileKey !== file.key) return undefined;
       return {
         fileKey: file.key,
-        hunkIndex: reviewNoteOwnerHunkIndex(entry.note),
+        hunkIndex: reviewNoteSelectionHunkIndex(reviewNotePlacement(entry.note, file)),
         noteId: address.noteId,
       };
     }

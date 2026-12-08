@@ -32,6 +32,7 @@ import type { AppBootstrap } from "../core/bootstrap";
 import { REVIEW_EMPTY_MESSAGE, REVIEW_FILTER_NO_MATCH_MESSAGE } from "../core/review/emptyState";
 import {
   selectActiveEditableReviewNoteId,
+  selectActiveFileLevelNoteRefusal,
   selectActiveRemovableReviewNote,
   selectActiveReplyableReviewNoteId,
   selectActiveStoredReviewNote,
@@ -1473,6 +1474,9 @@ export function App({
   const activeEditableNoteId = selectActiveEditableReviewNoteId(reviewSnapshot);
   const activeReplyableNoteId = selectActiveReplyableReviewNoteId(reviewSnapshot);
   const activeRemovableNote = selectActiveRemovableReviewNote(reviewSnapshot);
+  // A file-level note takes no composer, so edit and reply explain that instead of doing nothing.
+  const activeEditRefusal = selectActiveFileLevelNoteRefusal(reviewSnapshot, "edit");
+  const activeReplyRefusal = selectActiveFileLevelNoteRefusal(reviewSnapshot, "reply");
 
   // The current line owns implicit comment targeting. A hover affordance armed at an
   // earlier pointer position retires whenever the cursor moves, so stepping or scrolling
@@ -1490,8 +1494,12 @@ export function App({
         canAlignCurrentLine: cursorLine !== "off" && review.lineCursor !== null,
         canApplyFilePresentationToAllMatching: selectedFileViewBulkTarget !== null,
         canDeleteActiveNote: activeRemovableNote !== undefined && review.draftNote === null,
-        canEditActiveNote: activeEditableNoteId !== undefined && review.draftNote === null,
-        canReplyToActiveNote: activeReplyableNoteId !== undefined && review.draftNote === null,
+        canEditActiveNote:
+          (activeEditableNoteId !== undefined || activeEditRefusal !== undefined) &&
+          review.draftNote === null,
+        canReplyToActiveNote:
+          (activeReplyableNoteId !== undefined || activeReplyRefusal !== undefined) &&
+          review.draftNote === null,
         get canSaveDraftNote() {
           // Same-chunk saves can arrive before React commits the new draft.
           return review.draftNote !== null || isDraftFocusPending();
@@ -1510,9 +1518,11 @@ export function App({
         },
         editActiveNote: () => {
           if (activeEditableNoteId) startUserNoteEdit(activeEditableNoteId);
+          else if (activeEditRefusal) showTransientNotice(activeEditRefusal);
         },
         replyToActiveNote: () => {
           if (activeReplyableNoteId) startUserNoteReply(activeReplyableNoteId);
+          else if (activeReplyRefusal) showTransientNotice(activeReplyRefusal);
         },
         moveSelection: review.moveSelection,
         moveNoteCursor: review.moveNoteCursor,

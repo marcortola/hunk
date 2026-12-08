@@ -140,6 +140,11 @@ export interface NavigateToHunkToolInput extends SessionTargetInput {
   side?: DiffSide;
   line?: number;
   commentDirection?: "next" | "prev";
+  /**
+   * A note on a hunkless file to reveal. Such a note has no line row to land on, so the daemon
+   * names the note instead of its anchor line.
+   */
+  noteId?: string;
 }
 
 export interface ReloadSessionToolInput extends SessionTargetInput {
@@ -192,7 +197,10 @@ export interface SessionLiveCommentSummary {
   commentId: string;
   parentId?: string;
   filePath: string;
-  hunkIndex: number;
+  /** The owner hunk, absent for a file-level note on a file with no hunks. */
+  hunkIndex?: number;
+  /** Present only for a file-level note, which hangs beneath its hunkless file's row. */
+  placement?: "file";
   side: DiffSide;
   line: number;
   summary: string;
@@ -207,6 +215,8 @@ export interface SessionReviewNoteSummary {
   source: ReviewNoteSource;
   filePath: string;
   hunkIndex?: number;
+  /** Present only for a file-level note, which hangs beneath its hunkless file's row. */
+  placement?: "file";
   oldRange?: [number, number];
   newRange?: [number, number];
   body: string;
@@ -239,8 +249,11 @@ export interface NavigatedSelectionResult {
   filePath: string;
   hunkIndex: number;
   selectedHunk?: SelectedHunkSummary;
-  /** For line targets: whether the viewport landed on the exact line or fell back to its hunk. */
-  revealed?: "line" | "hunk";
+  /**
+   * For line targets: whether the viewport landed on the exact line or fell back to its hunk.
+   * For a note on a hunkless file: `"note"` once the note is the active one.
+   */
+  revealed?: "line" | "hunk" | "note";
   side?: DiffSide;
   line?: number;
 }

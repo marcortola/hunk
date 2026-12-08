@@ -34,6 +34,31 @@ export function computeHunkRevealScrollTop({
   return desiredTop;
 }
 
+/** One note card's scroll extent, with the top of the row it explains when that row is not its own. */
+export interface NoteRevealBounds {
+  top: number;
+  height: number;
+  /** A hunkless file's section top: its file-level notes explain the message row beneath it. */
+  leadTop?: number;
+}
+
+/**
+ * Pick the extent a note reveal frames.
+ *
+ * A file-level note explains its file's message row, so the reveal frames that row through the
+ * card while both fit the viewport; a card too tall for that is framed alone, so its own top
+ * stays in view. A note in a hunk frames only its card.
+ */
+export function noteRevealExtent(bounds: NoteRevealBounds, viewportHeight: number) {
+  const { top, height, leadTop } = bounds;
+  if (leadTop === undefined || leadTop >= top) {
+    return { top, height };
+  }
+
+  const spanHeight = top + height - leadTop;
+  return spanHeight <= viewportHeight ? { top: leadTop, height: spanHeight } : { top, height };
+}
+
 export type CurrentLineAlignment = "top" | "center" | "bottom";
 
 /** Place the current rendered line at one semantic viewport edge or center. */

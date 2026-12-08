@@ -9,9 +9,11 @@ import {
   isReviewGapExpanded,
   reviewFileKeysWithRetiredContent,
   reviewFileMatchesFilter,
+  selectActiveEditableReviewNoteId,
   selectActiveReplyableReviewNoteId,
   selectActiveRevealNoteId,
   selectActiveStoredReviewNote,
+  selectActiveFileLevelNoteRefusal,
   selectNavigableStoredReviewNotes,
   selectExpandedGapIdsByFileKey,
   selectFallbackFileKey,
@@ -28,6 +30,7 @@ import {
   selectRevealTarget,
   selectVisibleReviewFiles,
 } from "./selectors";
+import { REVIEW_FILE_JUMP_HUNK_INDEX } from "./navigation";
 
 describe("file selectors", () => {
   test("resolve a file by key and reject an unknown one", () => {
@@ -363,15 +366,56 @@ describe("note selectors", () => {
     ]);
   });
 
-  test("does not navigate retained notes when their file no longer renders hunks", () => {
+  // Intent: a note on a file that renders no hunks hangs beneath the file's row, stays
+  // reachable by note navigation and reveal, and offers no composer, which drafts at a hunk.
+  // Its notes stack, and so walk, in thread order rather than by anchor line.
+  test("navigate retained notes on a hunkless file as file-level notes", () => {
     const state = {
-      ...createTestReviewState(["alpha"], { showAgentNotes: true }),
-      liveNotes: [createTestStoredNote({ id: "retained", fileKey: "alpha" })],
+      ...createTestReviewState(["alpha", "beta"], { showAgentNotes: true }),
+      activeNoteId: "retained-late",
+      selection: { fileKey: "alpha", hunkIndex: 0 },
+      liveNotes: [
+        createTestStoredNote({ id: "retained-late", fileKey: "alpha", hunkIndex: 1, line: 9 }),
+        createTestStoredNote({ id: "beta", fileKey: "beta", line: 1 }),
+        createTestStoredNote({ id: "retained-early", fileKey: "alpha", line: 2 }),
+      ],
+      userNotes: [
+        createTestStoredNote({
+          id: "mine",
+          fileKey: "alpha",
+          source: "user",
+          editable: true,
+          line: 5,
+        }),
+      ],
     };
     state.document.files[0]!.hunks = [];
 
-    expect(selectNavigableStoredReviewNotes(state)).toEqual([]);
-    expect(selectActiveStoredReviewNote(state)).toBeUndefined();
+    expect(
+      selectNavigableStoredReviewNotes(state).map(({ entry, placement, hunkIndex }) => [
+        entry.note.id,
+        placement,
+        hunkIndex,
+      ]),
+    ).toEqual([
+      ["retained-late", { kind: "file" }, REVIEW_FILE_JUMP_HUNK_INDEX],
+      ["retained-early", { kind: "file" }, REVIEW_FILE_JUMP_HUNK_INDEX],
+      ["mine", { kind: "file" }, REVIEW_FILE_JUMP_HUNK_INDEX],
+      ["beta", { kind: "hunk", hunkIndex: 0 }, 0],
+    ]);
+    expect(selectActiveStoredReviewNote(state)?.note.id).toBe("retained-late");
+    expect(selectActiveRevealNoteId(state)).toBe("retained-late");
+    expect(selectActiveReplyableReviewNoteId(state)).toBeUndefined();
+    expect(selectActiveEditableReviewNoteId({ ...state, activeNoteId: "mine" })).toBeUndefined();
+    // E and R on such a note say why instead of doing nothing; E on a note nobody may edit stays
+    // silent, as it is on any file.
+    expect(selectActiveFileLevelNoteRefusal({ ...state, activeNoteId: "mine" }, "edit")).toBe(
+      "alpha.ts has no diff hunks, so its notes cannot be edited; you can still delete them.",
+    );
+    expect(selectActiveFileLevelNoteRefusal(state, "reply")).toBe(
+      "alpha.ts has no diff hunks, so you cannot reply to its notes; you can still delete them.",
+    );
+    expect(selectActiveFileLevelNoteRefusal(state, "edit")).toBeUndefined();
   });
 
   test("otherwise take the earliest anchored note in the selected hunk", () => {

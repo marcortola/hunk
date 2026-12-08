@@ -38,7 +38,7 @@ import { reviewEmptyDiffReason } from "../../core/review/document";
 import type { ReviewStoredNote } from "../../core/review/state";
 import type { ReviewAgentHighlight, ReviewSharedNote } from "../../session/reviewSharedState";
 import type { NoteComposer } from "../notes/composerStore";
-import { planReviewFileNotes } from "../notes/noteProjection";
+import { planReviewFileNotes, type WebNoteGroup } from "../notes/noteProjection";
 import type { ReviewNoteInteraction } from "../notes/noteInteraction";
 import { reviewFileChangeGlyph } from "../../core/review/fileLabels";
 import { revealReviewHiddenText, reviewFileHiddenText } from "../../core/review/hiddenText";
@@ -55,6 +55,7 @@ import {
   useBinaryFileSizes,
 } from "../previews/FilePreviews";
 import type { ReviewFileGeometry } from "./hunkGeometry";
+import { FileLevelNotes } from "./FileLevelNotes";
 import { PierreFileView } from "./PierreFileView";
 import { SessionEndedContext } from "../session/sessionEnded";
 import type { ReviewViewedStatus } from "../viewed/viewedFiles";
@@ -65,6 +66,13 @@ export const STREAM_HEADER_HEIGHT_PX = 34;
 
 /** Height of a collapsed file's body, in CSS pixels: the header stands alone. */
 export const COLLAPSED_BODY_HEIGHT_PX = 0;
+
+/**
+ * Estimated height of one file-level note card before it is measured, with its share of the
+ * stack's gap and padding: at 1280 px a summary-only card takes about 70 px and one with a
+ * short rationale 95 to 115 px.
+ */
+const FILE_LEVEL_NOTE_ESTIMATE_PX = 4.5 * STREAM_ROW_HEIGHT_PX;
 
 /** What the viewed and collapse controls in a file header do; stable for the page's lifetime. */
 export interface ReviewViewedControls {
@@ -146,9 +154,59 @@ function headerEmptyReason(
   });
 }
 
-/** Whether a file has a body to collapse: rows to draw, or a preview or message in their place. */
-export function fileHasBody(plan: ReviewFileRenderPlan | undefined) {
-  return !plan?.emptyReason || emptyFileHasBody(plan.file, plan.emptyReason);
+/**
+ * Whether a file has a body to collapse: rows to draw, a preview or message in their place, or
+ * the note cards a hunkless file stacks beneath its header.
+ */
+export function fileHasBody(plan: ReviewFileRenderPlan | undefined, fileLevelNotes = 0) {
+  return fileLevelNotes > 0 || !plan?.emptyReason || emptyFileHasBody(plan.file, plan.emptyReason);
+}
+
+/** How many note cards a file stacks beneath its header as its file-level group. */
+function fileLevelNoteCount(groups: readonly WebNoteGroup[]) {
+  return groups.find((group) => group.placement === "file")?.cards.length ?? 0;
+}
+
+/** The page's notes a file section draws from. */
+export interface FileSectionNotes {
+  liveNotes: readonly ReviewStoredNote[];
+  userNotes: readonly ReviewStoredNote[];
+  showAgentNotes: boolean;
+  sidecarNotes: readonly ReviewSharedNote[];
+}
+
+/**
+ * Plan one loaded file's note groups as its section draws them. Notes hang from lines as drawn,
+ * so expanded context counts; the plan's metadata is that. A hunkless file draws nothing, so its
+ * notes form one file-level group beneath its header.
+ */
+export function planFileSectionNotes(
+  fileKey: string,
+  plan: ReviewFileRenderPlan,
+  notes: FileSectionNotes,
+): WebNoteGroup[] {
+  return planReviewFileNotes({
+    file: { key: fileKey, hunks: plan.metadata?.hunks ?? plan.file.hunks },
+    state: {
+      liveNotes: notes.liveNotes as ReviewStoredNote[],
+      userNotes: notes.userNotes as ReviewStoredNote[],
+      showAgentNotes: notes.showAgentNotes,
+    },
+    sidecar: notes.sidecarNotes,
+  });
+}
+
+/**
+ * How many note cards a file's section stacks beneath its header, for the stream's height
+ * estimates. A file with hunks hangs every note at a line, so only a hunkless file is planned.
+ */
+export function fileSectionFileLevelNoteCount(
+  fileKey: string,
+  plan: ReviewFileRenderPlan | undefined,
+  notes: FileSectionNotes,
+) {
+  if (!plan || (plan.metadata?.hunks ?? plan.file.hunks).length > 0) return 0;
+  return fileLevelNoteCount(planFileSectionNotes(fileKey, plan, notes));
 }
 
 /** The copy-path button, which shows the copy's result briefly the way the toolbar's does. */
@@ -196,6 +254,7 @@ function FileHeader({
   collapsed,
   viewed,
   viewedKeyHint,
+  fileLevelNotes = 0,
 }: {
   index?: ReviewFileIndexEntry;
   plan?: ReviewFileRenderPlan;
@@ -206,6 +265,8 @@ function FileHeader({
   collapsed?: boolean;
   viewed?: ReviewViewedControls;
   viewedKeyHint?: string;
+  /** The note cards a hunkless file stacks beneath its header, which give it a body. */
+  fileLevelNotes?: number;
 }) {
   const sessionEnded = useContext(SessionEndedContext);
   const sizes = useBinaryFileSizes(fileKey, index?.flags.binary ?? false);
@@ -245,8 +306,8 @@ function FileHeader({
   const shownPath = revealReviewHiddenText(index.path);
   const added = formatAddedBadge(index.stats.additions, index.stats.truncated);
   const removed = formatRemovedBadge(index.stats.deletions);
-  // A file with rows to draw can fold; a header-only row has nothing under it to hide.
-  const hasBody = plan ? fileHasBody(plan) : emptyReason === undefined;
+  // A file with rows or notes to draw can fold; a header-only row has nothing under it to hide.
+  const hasBody = plan ? fileHasBody(plan, fileLevelNotes) : emptyReason === undefined;
 
   return (
     <header className="file-header" data-file-header={fileKey}>
@@ -349,13 +410,19 @@ function FileHeader({
   );
 }
 
-/** Estimate a file's body height before it has ever been measured. */
+/**
+ * Estimate a file's body height before it has ever been measured. A hunkless file's body is its
+ * file-level note cards, plus the message a too-large file shows above them.
+ */
 export function reservedBodyHeight(
   plan: ReviewFileRenderPlan | undefined,
   index: ReviewFileIndexEntry | undefined,
   layout: "split" | "unified",
+  fileLevelNotes = 0,
 ) {
-  if (!fileHasBody(plan)) return 0;
+  if (!fileHasBody(plan, fileLevelNotes)) return 0;
+  const notes = fileLevelNotes * FILE_LEVEL_NOTE_ESTIMATE_PX;
+  if (!fileHasBody(plan)) return notes;
   const rows = plan
     ? plan.reservedRows[layout]
     : index
@@ -363,7 +430,7 @@ export function reservedBodyHeight(
         ? index.splitLineCount
         : index.unifiedLineCount
       : 3;
-  return Math.max(1, rows) * STREAM_ROW_HEIGHT_PX;
+  return Math.max(1, rows) * STREAM_ROW_HEIGHT_PX + notes;
 }
 
 /** One file of the stream. */
@@ -372,17 +439,13 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
   const expandedGaps = plan?.gaps.filter((gap) => gap.state !== "collapsed").length ?? 0;
   const { liveNotes, userNotes, showAgentNotes, sidecarNotes } = props;
   const sessionEnded = useContext(SessionEndedContext);
-  // Notes hang from lines as drawn, so expanded context counts; the plan's metadata is that.
   const noteGroups = useMemo(() => {
-    if (!plan?.metadata) return [];
-    const groups = planReviewFileNotes({
-      file: { key: fileKey, hunks: plan.metadata.hunks },
-      state: {
-        liveNotes: liveNotes as ReviewStoredNote[],
-        userNotes: userNotes as ReviewStoredNote[],
-        showAgentNotes,
-      },
-      sidecar: sidecarNotes,
+    if (!plan) return [];
+    const groups = planFileSectionNotes(fileKey, plan, {
+      liveNotes,
+      userNotes,
+      showAgentNotes,
+      sidecarNotes,
     });
     if (!sessionEnded) return groups;
     return groups.map((group) => ({
@@ -390,6 +453,7 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
       cards: group.cards.map((card) => ({ ...card, actionsDisabled: true })),
     }));
   }, [fileKey, plan, liveNotes, userNotes, showAgentNotes, sidecarNotes, sessionEnded]);
+  const fileLevelNotes = fileLevelNoteCount(noteGroups);
   // Collapsing a file removes its body and expanding creates a new one; each is handed to the
   // stream's observer for its whole life.
   const { observeBody } = props;
@@ -405,7 +469,7 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
   const bodyStyle: CSSProperties | undefined =
     mounted && plan
       ? undefined
-      : { height: measuredHeight ?? reservedBodyHeight(plan, index, layout) };
+      : { height: measuredHeight ?? reservedBodyHeight(plan, index, layout, fileLevelNotes) };
 
   return (
     <section
@@ -425,6 +489,7 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
         {...(props.collapsed ? { collapsed: true } : {})}
         {...(props.viewed ? { viewed: props.viewed } : {})}
         {...(props.viewedKeyHint ? { viewedKeyHint: props.viewedKeyHint } : {})}
+        fileLevelNotes={fileLevelNotes}
       />
       {props.collapsed && props.viewed ? null : (
         <div className="file-body" style={bodyStyle} ref={bodyRef}>
@@ -436,9 +501,25 @@ export const FileSection = memo(function FileSection(props: FileSectionProps) {
           >
             {!plan ? (
               <p className="file-placeholder">Loading…</p>
-            ) : plan.emptyReason === "too-large" ? (
-              <p className="file-placeholder">{TOO_LARGE_MESSAGE}</p>
-            ) : plan.emptyReason ? null : mounted ? (
+            ) : plan.emptyReason ? (
+              <>
+                {plan.emptyReason === "too-large" ? (
+                  <p className="file-placeholder">{TOO_LARGE_MESSAGE}</p>
+                ) : null}
+                {mounted ? (
+                  <FileLevelNotes
+                    noteGroups={noteGroups}
+                    onNoteAction={(action, noteId) =>
+                      props.interaction.onNoteAction(fileKey, action, noteId)
+                    }
+                    activeNoteId={props.activeNoteId}
+                    {...(props.interaction.actionHints
+                      ? { actionHints: props.interaction.actionHints }
+                      : {})}
+                  />
+                ) : null}
+              </>
+            ) : mounted ? (
               <PierreFileView
                 plan={plan}
                 layout={layout}

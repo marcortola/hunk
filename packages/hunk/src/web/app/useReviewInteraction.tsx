@@ -21,9 +21,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { reviewDefaultHunkLineTarget } from "../../core/review/geometry";
 import { selectStoredReviewNoteById } from "../../core/review/selectors";
-import { reviewNoteOwnerHunkIndex } from "../../core/review/state";
+import {
+  reviewFileLevelNoteRefusal,
+  reviewFileHasHunks,
+  reviewNoteOwnerHunkIndex,
+} from "../../core/review/state";
 import type { ReviewSide } from "../../core/review/types";
 import {
+  appCommandFileLevelNoteRefusal,
   lowerAppCommandToReviewIntent,
   type AppCommandCatalogEntry,
 } from "../../core/run/commandCatalog";
@@ -35,11 +40,12 @@ import { NoteComposerView } from "../notes/NoteComposerView";
 import { noteRemovalAction, saveNoteComposer } from "../notes/noteActions";
 import type { WebNoteActionHints, WebNoteCardAction } from "../notes/noteCards";
 import type { ReviewNoteInteraction } from "../notes/noteInteraction";
-import { reviewNotePlacement } from "../notes/noteProjection";
+import { reviewNoteLinePlacement } from "../notes/noteProjection";
 import { reviewNoteLineTarget, reviewNoteRangeTarget } from "../notes/noteTargets";
 import type { ReviewSession } from "../session/reviewSession";
 import { planReviewFileRender } from "../stream/fileProjection";
 import { webNoteLocationLabel } from "../format/noteLocation";
+import { resolveReviewAddress } from "../navigation/deepLink";
 import type { WebImplementedCommandId } from "../commands/webCommandTable";
 import { FilterEditSequence } from "./filterEdits";
 
@@ -119,7 +125,12 @@ export function useReviewInteraction(
       const entry = selectStoredReviewNoteById(state, noteId);
       const view = entry ? fileView(entry.note.fileKey) : undefined;
       if (!entry || !view) return;
-      const placement = reviewNotePlacement(entry.note, { hunks: view.drawn });
+      // A composer drafts at a hunk, which a hunkless file's file-level note does not have.
+      if (!reviewFileHasHunks(view.file)) {
+        toasts.show(reviewFileLevelNoteRefusal(view.file.path, kind));
+        return;
+      }
+      const placement = reviewNoteLinePlacement(entry.note, { hunks: view.drawn });
       showFileDiff?.(entry.note.fileKey);
       composers.open({
         kind,
@@ -131,7 +142,7 @@ export function useReviewInteraction(
         contentIdentity: view.file.contentIdentity,
       });
     },
-    [composers, fileView, refuseIfEnded, review, showFileDiff],
+    [composers, fileView, refuseIfEnded, review, showFileDiff, toasts],
   );
 
   /** Open a composer for a new note on the selected hunk's default line (`c`). */
@@ -169,12 +180,18 @@ export function useReviewInteraction(
   /** Make one note the active one, where `E`, `R`, and `D` act. */
   const selectNote = useCallback(
     (fileKey: string, noteId: string) => {
-      const entry = selectStoredReviewNoteById(review.store.getSnapshot(), noteId);
-      if (!entry) return;
+      // Land where a link to the note lands: the hunk navigation walks to it in, which for a
+      // hunkless file is its jump hunk rather than an owner hunk the file no longer has.
+      const target = resolveReviewAddress(review.store.getSnapshot(), {
+        kind: "note",
+        fileKey,
+        noteId,
+      });
+      if (!target) return;
       review.apply({
         type: "selection/select",
         fileKey,
-        hunkIndex: reviewNoteOwnerHunkIndex(entry.note),
+        hunkIndex: target.hunkIndex,
         reveal: { anchor: "none", scrollToNote: false },
         activeNoteId: noteId,
       });
@@ -253,21 +270,27 @@ export function useReviewInteraction(
     );
   }, [composers, documentFiles]);
 
-  /** Run a note key (`E`, `R`, `D`) on the note the shared lowering names. */
+  /**
+   * Run a note key (`E`, `R`, `D`) on the note the shared lowering names; a key that the active
+   * note's hunkless file refuses says why in a toast.
+   */
   const noteCommand = useCallback(
     (entry: AppCommandCatalogEntry) => {
-      const intent = lowerAppCommandToReviewIntent(entry, {
-        count: 1,
-        state: review.store.getSnapshot(),
-      });
-      if (!intent) return;
+      const state = review.store.getSnapshot();
+      const intent = lowerAppCommandToReviewIntent(entry, { count: 1, state });
+      if (!intent) {
+        const refusal = appCommandFileLevelNoteRefusal(entry, state);
+        if (refusal) toasts.show(refusal);
+        return;
+      }
+
       if (intent.type === "notes/start-edit") openOnNote("edit", intent.noteId);
       else if (intent.type === "notes/start-reply") openOnNote("reply", intent.noteId);
       else if (intent.type === "notes/remove-user" || intent.type === "notes/remove-live") {
         void removeNote(intent.noteId);
       }
     },
-    [openOnNote, removeNote, review],
+    [openOnNote, removeNote, review, toasts],
   );
 
   /** Save the composer that holds focus (`hunk.review.saveNote`). */

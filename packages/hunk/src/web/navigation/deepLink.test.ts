@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { formatReviewAddress } from "../../core/review/address";
+import { REVIEW_FILE_JUMP_HUNK_INDEX } from "../../core/review/navigation";
 import {
   createTestReviewState,
   createTestStoredNote,
@@ -75,6 +76,18 @@ describe("resolveReviewAddress", () => {
       hunkIndex: 1,
       noteId: "n1",
     });
+  });
+
+  // Intent: a link to (or a click on) a note whose file a reload left with no hunks selects the
+  // hunk navigation walks to, not the stored owner hunk 1 the file no longer has, which the
+  // planner would refuse.
+  test("lands a note on a hunkless file on that file's jump hunk", () => {
+    const hunkless = structuredClone(state);
+    hunkless.document.files[1]!.hunks = [];
+
+    expect(resolveReviewAddress(hunkless, { kind: "note", fileKey: "beta", noteId: "n1" })).toEqual(
+      { fileKey: "beta", hunkIndex: REVIEW_FILE_JUMP_HUNK_INDEX, noteId: "n1" },
+    );
   });
 
   test("refuses what the shown review cannot honor", () => {

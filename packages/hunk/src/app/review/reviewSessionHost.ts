@@ -56,15 +56,22 @@ import {
 import { projectReviewDocument } from "../../core/review/document";
 import { reviewExpansionSide } from "../../core/review/expansion";
 import { reviewHunkIndexForLine } from "../../core/review/geometry";
-import type { ReviewAnnotationIndex, ReviewSelectionScope } from "../../core/review/navigation";
+import {
+  REVIEW_FILE_JUMP_HUNK_INDEX,
+  type ReviewAnnotationIndex,
+  type ReviewSelectionScope,
+} from "../../core/review/navigation";
 import {
   reviewFileKeysWithRetiredContent,
+  selectNavigableStoredReviewNotes,
   selectNormalizedSelection,
 } from "../../core/review/selectors";
 import {
   REVIEW_VIEWPORT_ANCHOR_REVEAL,
+  reviewFileHasHunks,
+  reviewFileLevelNoteRefusal,
   reviewNoteAnchorLine,
-  reviewNoteOwnerHunkIndex,
+  reviewNotePlacement,
   type ReviewDraftNote,
   type ReviewRevealRequest,
   type ReviewSourceStatus,
@@ -539,6 +546,7 @@ export class ReviewSessionHost {
    * surface supplies one, and a surface that cannot reach the line gets the plain hunk
    * selection. With no surface at all, no row can be revealed: the containing hunk is selected
    * and revealed and the result says `revealed: "hunk"`.
+   * A note on a hunkless file arrives as its note id, since no row draws its line.
    */
   navigateToLocation(
     input: NavigateToHunkToolInput,
@@ -565,6 +573,10 @@ export class ReviewSessionHost {
         hunkIndex: moved.hunkIndex,
         selectedHunk: buildSelectedHunkSummary(file, moved.hunkIndex),
       };
+    }
+
+    if (input.noteId !== undefined) {
+      return this.navigateToNote(input.filePath, input.noteId);
     }
 
     const target = resolveReviewNavigationTarget({ allFiles: this.files, input });
@@ -610,6 +622,44 @@ export class ReviewSessionHost {
       filePath: target.file.path,
       hunkIndex: target.hunkIndex,
       selectedHunk: buildSelectedHunkSummary(target.file, target.hunkIndex),
+    };
+  }
+
+  /**
+   * Reveal one note the daemon names because its hunkless file has no row for the note's line.
+   *
+   * The selection lands where note navigation walks to the note: a hunkless file's jump hunk,
+   * or its current hunk when a reload brought hunks back. A note the page does not draw (agent
+   * notes hidden) leaves only the file selected, and the result then claims no note.
+   */
+  private navigateToNote(filePath: string | undefined, noteId: string): NavigatedSelectionResult {
+    const file = filePath ? findDiffFileByPath(this.files, filePath) : undefined;
+    const fileKey = file ? this.fileKeyFor(file.id) : undefined;
+    if (!file || !fileKey) {
+      throw new Error(noDiffFileMatchesMessage(filePath ?? ""));
+    }
+
+    const target = selectNavigableStoredReviewNotes(this.store.getSnapshot()).find(
+      (item) => item.fileKey === fileKey && item.entry.note.id === noteId,
+    );
+    const hunkIndex = target?.hunkIndex ?? REVIEW_FILE_JUMP_HUNK_INDEX;
+    this.recordAgentReveal({ fileKey, hunkIndex, ...(target ? { noteId } : {}) });
+    this.applyIntent({
+      type: "selection/select",
+      fileKey,
+      hunkIndex,
+      reveal: { anchor: "hunk", scrollToNote: target !== undefined },
+      ...(target ? { activeNoteId: noteId } : {}),
+    });
+
+    return {
+      fileId: file.id,
+      filePath: file.path,
+      hunkIndex,
+      ...(reviewFileHasHunks(file.metadata)
+        ? { selectedHunk: buildSelectedHunkSummary(file, hunkIndex) }
+        : {}),
+      ...(target ? { revealed: "note" as const } : {}),
     };
   }
 
@@ -1273,8 +1323,13 @@ export class ReviewSessionHost {
           `Review note ${input.replyTo} is no longer available as a reply parent.`,
         );
       }
+      const placement = reviewNotePlacement(replyParent.note, file.metadata);
+      // A reply drafts at its parent's owner hunk, so a file-level parent takes no reply.
+      if (placement.kind === "file") {
+        throw new Error(reviewFileLevelNoteRefusal(file.path, "reply"));
+      }
       const target = {
-        hunkIndex: reviewNoteOwnerHunkIndex(replyParent.note),
+        hunkIndex: placement.hunkIndex,
         ...reviewNoteAnchorLine(replyParent.note),
       };
       return {

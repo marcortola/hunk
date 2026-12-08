@@ -5,16 +5,19 @@
  * reads this instead of re-deriving order or threading. Stored notes come from
  * `selectNavigableStoredReviewNotes`, which is the order keyboard note navigation walks and
  * already applies the visibility and resolution policies; sidecar annotations, which never
- * enter the store, are placed beside them by the same owner hunk and anchor line, ahead of
+ * enter the store, are placed beside them by the same placement policy and anchor line, ahead of
  * stored notes on the same line as the terminal draws them. A thread is its visible root
  * with its visible replies, depth-first.
  */
+import { REVIEW_FILE_JUMP_HUNK_INDEX } from "./navigation";
+import { selectNavigableStoredReviewNotes, selectVisibleReviewFiles } from "./selectors";
 import {
-  reviewNoteCurrentOwnerHunkIndex,
-  selectNavigableStoredReviewNotes,
-  selectVisibleReviewFiles,
-} from "./selectors";
-import { reviewNoteAnchorLine, reviewNoteVisibleByPolicy, type ReviewState } from "./state";
+  reviewNoteAnchorLine,
+  reviewNotePlacement,
+  reviewNoteVisibleByPolicy,
+  type ReviewNotePlacement,
+  type ReviewState,
+} from "./state";
 import type { ReviewNote } from "./types";
 
 /** Who wrote a note, as a notes list filters it. */
@@ -34,6 +37,9 @@ export interface ReviewNoteListThread {
   root: ReviewNoteListEntry;
   replies: ReviewNoteListEntry[];
   fileKey: string;
+  /** Where the root hangs now: beneath a hunk, or beneath a hunkless file's row. */
+  placement: ReviewNotePlacement;
+  /** The selection hunk that lands on the root, as `ReviewNavigableStoredNote` defines it. */
   hunkIndex: number;
   line: number;
 }
@@ -76,9 +82,10 @@ export function selectReviewNoteList(
     [];
   sidecar.forEach(({ note, resolution }, arrival) => {
     const file = fileByKey.get(note.fileKey);
-    if (!file || file.hunks.length === 0) return;
+    if (!file) return;
     if (!reviewNoteVisibleByPolicy(note, state.showAgentNotes)) return;
-    const hunkIndex = reviewNoteCurrentOwnerHunkIndex(note, file);
+    const placement = reviewNotePlacement(note, file);
+    const hunkIndex = placement.kind === "hunk" ? placement.hunkIndex : REVIEW_FILE_JUMP_HUNK_INDEX;
     const line = reviewNoteAnchorLine(note).line;
     placed.push({
       thread: {
@@ -90,6 +97,7 @@ export function selectReviewNoteList(
         },
         replies: [],
         fileKey: file.key,
+        placement,
         hunkIndex,
         line,
       },
@@ -114,6 +122,7 @@ export function selectReviewNoteList(
       root: entry,
       replies: [],
       fileKey: item.fileKey,
+      placement: item.placement,
       hunkIndex: item.hunkIndex,
       line: item.line,
     };

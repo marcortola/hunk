@@ -53,6 +53,7 @@ import type { NoteComposer } from "../notes/composerStore";
 import type { ReviewNoteInteraction } from "../notes/noteInteraction";
 import {
   FileSection,
+  fileSectionFileLevelNoteCount,
   reservedBodyHeight,
   STREAM_HEADER_HEIGHT_PX,
   STREAM_ROW_HEIGHT_PX,
@@ -633,15 +634,27 @@ export function ReviewStream(props: ReviewStreamProps) {
       element: () => scrollRef.current,
       bodyHeights() {
         const { props: current, filesByKey: files, planOf: plan } = latest.current;
+        const notes = {
+          liveNotes: current.review.liveNotes,
+          userNotes: current.review.userNotes,
+          showAgentNotes: current.review.showAgentNotes,
+          sidecarNotes: current.sidecarNotes,
+        };
         const result = new Map<string, number>();
         for (const slot of current.slots) {
           const file = files.get(slot.key);
+          const filePlan = file ? plan(file) : undefined;
           result.set(
             slot.key,
             current.collapsedFiles?.has(slot.key)
               ? COLLAPSED_BODY_HEIGHT_PX
               : (heights.get(slot.key) ??
-                  reservedBodyHeight(file ? plan(file) : undefined, slot.index, current.layout)),
+                  reservedBodyHeight(
+                    filePlan,
+                    slot.index,
+                    current.layout,
+                    fileSectionFileLevelNoteCount(slot.key, filePlan, notes),
+                  )),
           );
         }
         return result;

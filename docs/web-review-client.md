@@ -286,7 +286,10 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   age), its lines (`R12–R14`), a stale mark, then the STML body or the summary and muted
   rationale; replies indent under their root, capped at three levels. Titles, ages, and line
   labels are `core/review/noteLabels.ts`, which the terminal's inline notes now use too. Pierre
-  puts an annotation below its line; the terminal draws a card above its range.
+  puts an annotation below its line; the terminal draws a card above its range. A file with no
+  diff hunks (a mode-, rename-, or whitespace-only change) has no line to annotate, so its notes
+  stack beneath its message row as one file-level group (`web/stream/FileLevelNotes.tsx`), in
+  thread order, which a viewed file's collapse hides and the chevron reopens.
 - **Sidebar badges** count each file's visible notes (`*N`). When the session left sidecar
   notes out of the snapshot (`omittedSidecarNotes`), the toolbar says how many. A note written
   through the review link (`originalSource: "browser"`) is titled by its author, or "Browser
@@ -331,7 +334,10 @@ imports; a page fetches only the languages and themes it shows. The largest sing
   reaching into expanded context narrows to its first line. Several composers may be open. A
   new-note composer is keyed by file and the line it ends on, so a second pick ending on the
   same line retargets that composer (keeping its text) and focuses it; a reply or edit
-  composer is keyed by its note, so a note has at most one wherever its card is drawn.
+  composer is keyed by its note, so a note has at most one wherever its card is drawn. A
+  file-level note (`web/stream/FileLevelNotes.tsx`) takes no composer, since every composer
+  drafts at a hunk: its card offers only delete, and `E` or `R` on it shows the shared refusal
+  (`appCommandFileLevelNoteRefusal`) as a toast.
 - **Drafts** are kept in this tab's `sessionStorage` (`hunk.review.drafts:<session>`, keyed by
   file key and anchor or note), so they survive a reload; saving or cancelling clears them, and
   a draft whose file's content identity changed is marked and offers only Discard. A draft
@@ -477,7 +483,9 @@ imports; a page fetches only the languages and themes it shows. The largest sing
 - **Notes.** Every visible note as threads grouped by file, from `selectReviewNoteList`
   (`core/review/noteList.ts`): stored notes in the order keyboard note navigation walks
   (`selectNavigableStoredReviewNotes`), sidecar annotations placed beside them by owner hunk and
-  line, first on a shared line as the terminal draws them. Threads show their root with a reply
+  line, first on a shared line as the terminal draws them. A hunkless file's notes, drawn as
+  its file-level group (`web/stream/FileLevelNotes.tsx`), walk in thread order and land on that
+  file's jump hunk. Threads show their root with a reply
   count until expanded. The tab's author filter (agent, reviewer, browser-written —
   `originalSource: "browser"`) and text search are its own and change nothing else. Choosing a
   note applies `selection/select` locally with a note reveal and `activeNoteId` for a stored

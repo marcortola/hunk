@@ -2,14 +2,18 @@ import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import type { DiffFile } from "../../core/changeset/model";
 import type { ReviewHunkSpan } from "../../core/review/geometry";
+import { reviewFileHasHunks } from "../../core/review/state";
 import type { LayoutMode } from "../../core/run/commandInputs";
 import { measureAgentInlineNoteHeight } from "../components/panes/AgentInlineNote";
 import type { VisibleAgentNote } from "../lib/agentAnnotations";
 import type { SectionGeometry, VerticalBounds } from "../lib/diffSpatial";
 import { reviewRowId } from "../lib/ids";
 import type { AppTheme } from "../themes";
-import { findMaxLineNumber } from "./codeColumns";
-import { buildDiffSectionRowPlan, type DiffSectionRowPlan } from "./diffSectionRowPlan";
+import {
+  buildDiffSectionRowPlan,
+  HUNKLESS_FILE_MESSAGE_HEIGHT,
+  type DiffSectionRowPlan,
+} from "./diffSectionRowPlan";
 import { type FileSourceStatus } from "./expandCollapsedRows";
 import {
   plannedReviewRowContributesToHunkBounds,
@@ -29,7 +33,7 @@ export interface DiffSectionRowBounds extends VerticalBounds {
   /** Exact collapsed gap that produced this synthesized source row. */
   expandedGapKey?: string;
   /** Selectable semantic note at this row; drafts and decoration-only cards omit it. */
-  noteTarget?: { noteId: string; hunkIndex: number };
+  noteTarget?: { noteId: string };
 }
 
 /**
@@ -301,20 +305,6 @@ export function measureDiffSectionGeometry(
   hunkGap = DEFAULT_HUNK_GAP,
   visibleHunkIndexes?: ReadonlySet<number>,
 ): DiffSectionGeometry {
-  if (file.metadata.hunks.length === 0) {
-    return {
-      bodyHeight: 1,
-      hunkAnchorRows: new Map(),
-      hunkBounds: new Map(),
-      hunkSpans: file.metadata.hunks,
-      lineNumberDigits: String(findMaxLineNumber(file)).length,
-      plannedRows: [],
-      rowBounds: [],
-      rowBoundsByKey: new Map(),
-      rowBoundsByStableKey: new Map(),
-    };
-  }
-
   // Only wrapped code and inline notes have width-sensitive heights. Keep live width for
   // measurement, but reuse note-free nowrap bounds and lazy rows across terminal resizes.
   // Preserve structural and rendering policies, including expansion/source state, in the key.
@@ -367,7 +357,8 @@ export function measureDiffSectionGeometry(
     width,
     wrapLines,
   });
-  let bodyHeight = 0;
+  // A hunkless file's body opens with its message row; its file-level notes stack beneath it.
+  let bodyHeight = reviewFileHasHunks(file.metadata) ? 0 : HUNKLESS_FILE_MESSAGE_HEIGHT;
 
   for (const row of plannedRows) {
     if (row.kind === "diff-row" && row.anchorId && !hunkAnchorRows.has(row.hunkIndex)) {
@@ -385,7 +376,7 @@ export function measureDiffSectionGeometry(
         : undefined;
     const rowBoundsEntry: DiffSectionRowBounds = {
       key: row.key,
-      ...(noteId ? { noteTarget: { noteId, hunkIndex: row.hunkIndex } } : {}),
+      ...(noteId ? { noteTarget: { noteId } } : {}),
       stableKey: row.stableKey,
       stableKeys,
       ...(row.kind === "diff-row" &&

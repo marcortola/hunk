@@ -1,5 +1,5 @@
 import { reviewExpansionSide } from "../../core/review/expansion";
-import { reviewNoteOwnerHunkIndex } from "../../core/review/state";
+import { reviewFileHasHunks, reviewNoteOwnerHunkIndex } from "../../core/review/state";
 import { DEFAULT_TAB_WIDTH } from "../../core/run/tabWidth";
 import { DEFAULT_HUNK_GAP } from "../../core/run/reviewGap";
 import type { DiffFile } from "../../core/changeset/model";
@@ -14,10 +14,17 @@ import {
   type HighlightedDiffCode,
   type RenderSpan,
 } from "./diffRows";
-import { buildReviewRenderPlan, type PlannedReviewRow } from "./reviewRenderPlan";
+import {
+  buildFileLevelNoteRows,
+  buildReviewRenderPlan,
+  type PlannedReviewRow,
+} from "./reviewRenderPlan";
 
 const EMPTY_EXPANDED_GAP_KEYS: ReadonlySet<string> = new Set();
 const EMPTY_VISIBLE_AGENT_NOTES: VisibleAgentNote[] = [];
+
+/** Rows the message a hunkless file shows in place of diff rows occupies, above any notes. */
+export const HUNKLESS_FILE_MESSAGE_HEIGHT = 1;
 
 export interface DiffSectionRowPlan {
   lineNumberDigits: number;
@@ -76,6 +83,15 @@ export function buildDiffSectionRowPlan({
     };
   }
 
+  // A hunkless file draws only its message row, which the body renders, and the file-level
+  // notes beneath it. A scope never reaches such a file, so no scope filter applies here.
+  if (!reviewFileHasHunks(file.metadata)) {
+    return {
+      lineNumberDigits: String(findMaxLineNumber(file)).length,
+      plannedRows: buildFileLevelNoteRows({ fileId: file.id, visibleAgentNotes }),
+    };
+  }
+
   // A scope that keeps every hunk of the file must render it exactly as an
   // unscoped review would (#1235): restricting the row build is what suppresses
   // the unchanged-lines gap rows, because buildSplitRows/buildUnifiedRows tie
@@ -84,7 +100,6 @@ export function buildDiffSectionRowPlan({
   const scopeBindsEveryHunk =
     visibleHunkIndexes !== undefined &&
     visibleHunkIndexes.size > 0 &&
-    file.metadata.hunks.length > 0 &&
     file.metadata.hunks.every((_, hunkIndex) => visibleHunkIndexes.has(hunkIndex));
   const scopedHunkIndexes = scopeBindsEveryHunk ? undefined : visibleHunkIndexes;
 

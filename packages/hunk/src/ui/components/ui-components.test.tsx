@@ -3517,6 +3517,23 @@ describe("UI components", () => {
       source: "agent",
     });
     expect(parentActions?.onDelete).toBeUndefined();
+
+    // A note on a file with no hunks keeps removal but opens no composer.
+    const onEditUserNote = mock(() => {});
+    const onReplyToNote = mock(() => {});
+    const fileLevelActions = storedReviewNoteActions({
+      editable: true,
+      hasReplies: false,
+      noteId: "user:mode",
+      onEditUserNote,
+      onRemoveUserNote: mock(() => {}),
+      onReplyToNote,
+      source: "user",
+      takesComposer: false,
+    });
+    expect(fileLevelActions?.onEdit).toBeUndefined();
+    expect(fileLevelActions?.onReply).toBeUndefined();
+    expect(fileLevelActions?.onDelete).toBeDefined();
   });
 
   test("DiffPane split inline notes hand off directly from the anchored row without shifting it", async () => {
@@ -4269,6 +4286,41 @@ describe("UI components", () => {
       6,
     );
     expect(binaryFileFrame).toContain("Binary file skipped");
+  });
+
+  // Intent: a file with no hunks draws the notes it keeps directly beneath its message row, at
+  // the height its measured geometry reserves, so the review stream stays aligned.
+  test("DiffSectionBody draws a hunkless file's notes beneath its message row", async () => {
+    const file = createEmptyDiffFile("change");
+    const theme = resolveTheme("github-dark-default", null);
+    const visibleAgentNotes = [
+      createVisibleAgentNote([], {
+        id: "note:mode",
+        annotation: { newRange: [14, 14], summary: "Why is this executable now?" },
+        source: "user",
+        thread: { noteId: "mode", depth: 0 },
+      }),
+    ];
+    const geometry = measureDiffSectionGeometry(file, "split", true, theme, visibleAgentNotes, 72);
+    const frame = await captureFrame(
+      <DiffSectionBody
+        file={file}
+        layout="split"
+        theme={theme}
+        width={72}
+        selectedHunkIndex={0}
+        visibleAgentNotes={visibleAgentNotes}
+        scrollable={false}
+      />,
+      76,
+      geometry.bodyHeight + 2,
+    );
+    const rows = frame.split("\n");
+    const noteRow = rows.findIndex((row) => row.includes("Why is this executable now?"));
+    const lastDrawnRow = rows.findLastIndex((row) => row.trim().length > 0);
+
+    expect(noteRow).toBeGreaterThan(0);
+    expect(lastDrawnRow + 1).toBe(geometry.bodyHeight);
   });
 
   test("DiffSectionBody shows the expand chevron only when a source fetcher is attached", async () => {

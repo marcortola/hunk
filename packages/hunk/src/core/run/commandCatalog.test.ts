@@ -6,6 +6,7 @@ import {
 import {
   APP_COMMAND_CATALOG,
   appCommandCatalogEntry,
+  appCommandFileLevelNoteRefusal,
   lowerAppCommandToReviewIntent,
   type AppCommandCatalogEntry,
 } from "./commandCatalog";
@@ -224,6 +225,34 @@ describe("app command catalog", () => {
     expect(
       lowerAppCommandToReviewIntent(entry("hunk.review.replyToActiveNote"), { count: 1, state }),
     ).toEqual({ type: "notes/start-reply", noteId: "live-1" });
+  });
+
+  // Intent: E and R on a note of a hunkless file lower to nothing, as no composer opens there,
+  // and every client says why in the same words; D still lowers, since such notes stay deletable.
+  test("explains why E and R refuse a note on a hunkless file", () => {
+    const state = {
+      ...createTestReviewState(["alpha"], { showAgentNotes: true }),
+      activeNoteId: "mine",
+      userNotes: [
+        createTestStoredNote({ id: "mine", fileKey: "alpha", source: "user", editable: true }),
+      ],
+    };
+    state.document.files[0]!.hunks = [];
+    const refusal = (id: string) => appCommandFileLevelNoteRefusal(entry(id), state);
+
+    expect(
+      lowerAppCommandToReviewIntent(entry("hunk.review.editActiveNote"), { count: 1, state }),
+    ).toBeUndefined();
+    expect(refusal("hunk.review.editActiveNote")).toBe(
+      "alpha.ts has no diff hunks, so its notes cannot be edited; you can still delete them.",
+    );
+    expect(refusal("hunk.review.replyToActiveNote")).toBe(
+      "alpha.ts has no diff hunks, so you cannot reply to its notes; you can still delete them.",
+    );
+    expect(refusal("hunk.review.deleteActiveNote")).toBeUndefined();
+    expect(
+      lowerAppCommandToReviewIntent(entry("hunk.review.deleteActiveNote"), { count: 1, state }),
+    ).toEqual({ type: "notes/remove-user", noteId: "mine" });
   });
 
   test("lowers the gap toggle to the gap the shared policy reaches", () => {

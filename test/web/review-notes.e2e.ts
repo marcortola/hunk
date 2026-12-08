@@ -17,6 +17,7 @@ import {
   type TestWebReview,
   type TestWebReviewOptions,
 } from "./webTestHarness";
+import { writeRichReviewModeOnlyMain } from "./fixtures/rich-review";
 
 let review: TestWebReview | undefined;
 let problems: string[] = [];
@@ -91,7 +92,14 @@ function noteCard(page: Page, summary: string) {
 }
 
 test("renders sidecar notes, STML markup, and the session title", async ({ page }) => {
-  await openTestReview(page, { args: ["--experimental"], context: MAIN_CONTEXT });
+  // A pure rename has no hunks, so its note hangs beneath the file's header.
+  await openTestReview(page, {
+    args: ["--experimental"],
+    context: {
+      ...MAIN_CONTEXT,
+      "assets/logo.svg": { annotations: [{ newRange: [1, 1], summary: "Renamed only." }] },
+    },
+  });
 
   const plain = noteCard(page, "Threshold raised from 5 to 10.");
   await expect(plain).toBeVisible();
@@ -103,6 +111,17 @@ test("renders sidecar notes, STML markup, and the session title", async ({ page 
   await expect(page.locator(".note-card .stml-badge")).toHaveText("OK");
   await expect(page.locator(".note-card .stml-box-title")).toHaveText("Check");
   await expect(page.locator(".review-title")).toHaveText("review-repo staged changes");
+
+  const renamed = page.locator('section[aria-label="assets/logo.svg"]');
+  await renamed.scrollIntoViewIfNeeded();
+  await expect(renamed.locator(".file-level-notes .note-card")).toHaveCount(1);
+  await expect(noteCard(page, "Renamed only.")).toBeVisible();
+  // Those notes are the file's body: marking it viewed collapses them behind a chevron that
+  // reopens them.
+  await renamed.locator(".viewed-toggle input").click();
+  await expect(noteCard(page, "Renamed only.")).toBeHidden();
+  await renamed.getByRole("button", { name: "Expand file" }).click();
+  await expect(noteCard(page, "Renamed only.")).toBeVisible();
 
   await page.getByRole("radio", { name: "Flat" }).click();
   await expect(
@@ -373,6 +392,28 @@ test("keeps notes and the reader's place across a reload", async ({ page }) => {
   await expect(noteCard(page, "Threshold raised from 5 to 10.")).toBeVisible({
     timeout: 15_000,
   });
+});
+
+test("selects a note whose hunk a reload took away", async ({ page }) => {
+  // The comment hangs in the first file's second hunk; a reload that leaves the file only its
+  // exec bit stacks it beneath the header, where a click still makes it the active note.
+  await openTestReview(page, { context: MAIN_CONTEXT });
+  await addTestComment("src/app/main.ts", 46, "Was in the second hunk");
+  await expect(noteCard(page, "Was in the second hunk")).toBeVisible({ timeout: 15_000 });
+  const generation = await page.locator(".review-app").getAttribute("data-generation");
+
+  await review!.reload(writeRichReviewModeOnlyMain);
+  await expect(page.locator(".review-app")).not.toHaveAttribute(
+    "data-generation",
+    generation ?? "",
+    { timeout: 30_000 },
+  );
+  const card = page
+    .locator('section[aria-label="src/app/main.ts"] .file-level-notes')
+    .locator(".note-card", { hasText: "Was in the second hunk" });
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await card.locator(".note-summary").click();
+  await expect(card).toHaveAttribute("data-active", "");
 });
 
 test("has no serious accessibility violations with notes showing", async ({ page }) => {

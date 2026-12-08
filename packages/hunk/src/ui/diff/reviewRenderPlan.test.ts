@@ -12,7 +12,7 @@ import {
 import { resolveTheme } from "../themes";
 
 const { buildSplitRows, buildUnifiedRows } = await import("./diffRows");
-const { buildReviewRenderPlan } = await import("./reviewRenderPlan");
+const { buildFileLevelNoteRows, buildReviewRenderPlan } = await import("./reviewRenderPlan");
 
 function lines(...values: string[]) {
   return `${values.join("\n")}\n`;
@@ -465,6 +465,30 @@ describe("review render plan", () => {
       "annotation:counted:0:0",
     ]);
     expect(inlineNotes.every((row) => row.noteIndex === 0 && row.noteCount === 1)).toBe(true);
+  });
+
+  // Intent: a hunkless file's cards stack beneath its row, and each counts among the notes on
+  // its own anchor line, as a hunk's cards count per row, so a lone note reads as one note.
+  test("counts a hunkless file's notes per anchor line", () => {
+    const note = (id: string, line: number) =>
+      createVisibleAgentNote([], {
+        id,
+        annotation: { newRange: [line, line], summary: id },
+      });
+    const plannedRows = buildFileLevelNoteRows({
+      fileId: "mode",
+      visibleAgentNotes: [note("first", 3), note("lone", 7), note("second", 3)],
+    });
+
+    expect(
+      plannedRows.map((row) =>
+        row.kind === "inline-note" ? [row.annotationId, row.noteIndex, row.noteCount] : row.kind,
+      ),
+    ).toEqual([
+      ["first", 0, 2],
+      ["lone", 0, 1],
+      ["second", 1, 2],
+    ]);
   });
 });
 

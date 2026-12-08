@@ -256,6 +256,35 @@ describe("hunk session wire parsing", () => {
     });
   });
 
+  // Intent: a note on a file with no hunks names its file-level placement instead of a hunk, and a
+  // summary that names both, neither (for a live comment), or an unknown placement is malformed.
+  test("accepts file-level note placements and refuses ambiguous ones", () => {
+    const snapshotWith = (liveComments: unknown[], reviewNotes: unknown[] = []) =>
+      parseSessionSnapshot({
+        updatedAt: "2026-03-22T00:00:00.000Z",
+        state: { selectedHunkIndex: 0, showAgentNotes: true, liveComments, reviewNotes },
+      });
+    const { hunkIndex: _hunkIndex, ...fileLevel } = createValidComment({ placement: "file" });
+    const reviewNote = {
+      noteId: "note-1",
+      source: "user",
+      filePath: "src/example.ts",
+      placement: "file",
+      body: "On the mode change",
+      createdAt: "2026-03-22T00:00:00.000Z",
+    };
+
+    expect(snapshotWith([fileLevel], [reviewNote])?.state).toMatchObject({
+      liveComments: [{ commentId: "comment-1", placement: "file" }],
+      reviewNotes: [{ noteId: "note-1", placement: "file" }],
+    });
+    expect(snapshotWith([fileLevel])?.state.liveComments[0]).not.toHaveProperty("hunkIndex");
+    expect(snapshotWith([createValidComment({ placement: "file" })])).toBeNull();
+    expect(snapshotWith([{ ...fileLevel, placement: "hunk" }])).toBeNull();
+    expect(snapshotWith([{ ...fileLevel, placement: undefined }])).toBeNull();
+    expect(snapshotWith([], [{ ...reviewNote, hunkIndex: 0 }])).toBeNull();
+  });
+
   test("rejects snapshots with more live comments than the cap", () => {
     const liveComments = Array.from({ length: MAX_SNAPSHOT_LIVE_COMMENTS + 1 }, (_, index) =>
       createValidComment({ commentId: `comment-${index}` }),

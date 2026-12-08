@@ -14,12 +14,16 @@ import {
   reviewTrailingGap,
 } from "./expansion";
 import { reviewCanonicalHunkLine } from "./geometry";
-import type { ReviewNavigationFile } from "./navigation";
+import { REVIEW_FILE_JUMP_HUNK_INDEX, type ReviewNavigationFile } from "./navigation";
 import {
   isRenderableStoredReviewNote,
   reviewNoteAnchorLine,
+  reviewFileHasHunks,
+  reviewFileLevelNoteRefusal,
   reviewNoteOwnerHunkIndex,
+  reviewNotePlacement,
   reviewNoteVisibleByPolicy,
+  type ReviewNotePlacement,
   type ReviewSemanticSelection,
   type ReviewState,
   type ReviewStoredNote,
@@ -47,12 +51,6 @@ export function selectIsReviewFileViewed(
   const mark = state.viewedFiles?.[fileKey];
   const file = mark ? selectReviewFileByKey(state, fileKey) : undefined;
   return file !== undefined && file.contentIdentity === mark!.contentIdentity;
-}
-
-/** Resolve stored note ownership against the hunk geometry that exists now. */
-export function reviewNoteCurrentOwnerHunkIndex(note: ReviewNote, file: ReviewFile) {
-  const stored = reviewNoteOwnerHunkIndex(note);
-  return Math.min(Math.max(stored, 0), Math.max(0, file.hunks.length - 1));
 }
 
 /**
@@ -501,14 +499,35 @@ type ActiveNoteState = Pick<
   | "userNotes"
 >;
 
+/**
+ * Return the selection hunk that lands on a note placed this way: its owner hunk, or the
+ * file-jump hunk a hunkless file's normalized selection keeps. Navigation, note links, and card
+ * clicks all select a note through it, so they land on the same selection.
+ */
+export function reviewNoteSelectionHunkIndex(placement: ReviewNotePlacement) {
+  return placement.kind === "hunk" ? placement.hunkIndex : REVIEW_FILE_JUMP_HUNK_INDEX;
+}
+
 /** One keyboard-addressable stored note in top-to-bottom review order. */
 export interface ReviewNavigableStoredNote extends ReviewVisibleThreadedStoredNote {
   fileKey: string;
+  /** Where the note hangs now: beneath a hunk, or beneath a hunkless file's row. */
+  placement: ReviewNotePlacement;
+  /**
+   * The selection hunk that lands on the note: its owner hunk, or the file-jump hunk a hunkless
+   * file's normalized selection keeps, so selection matching needs no placement branch.
+   */
   hunkIndex: number;
   line: number;
 }
 
-/** Order visible stored notes exactly as keyboard note navigation walks them. */
+/**
+ * Order visible stored notes exactly as keyboard note navigation walks them.
+ *
+ * Notes walk in file order, then hunk, then anchor line, then thread order. A hunkless file's
+ * file-level notes stack beneath its row in thread order rather than by line, so they walk in
+ * that stacked order on every surface.
+ */
 export function selectNavigableStoredReviewNotes(
   state: ActiveNoteState,
 ): ReviewNavigableStoredNote[] {
@@ -519,22 +538,25 @@ export function selectNavigableStoredReviewNotes(
   return selectVisibleThreadedStoredReviewNotes(state)
     .map((item, threadedOrder) => {
       const file = fileByKey.get(item.entry.note.fileKey);
-      return file && file.hunks.length > 0
-        ? {
-            ...item,
-            fileKey: file.key,
-            hunkIndex: reviewNoteCurrentOwnerHunkIndex(item.entry.note, file),
-            line: reviewNoteAnchorLine(item.entry.note).line,
-            threadedOrder,
-          }
-        : null;
+      if (!file) return null;
+
+      const placement = reviewNotePlacement(item.entry.note, file);
+      return {
+        ...item,
+        fileKey: file.key,
+        placement,
+        hunkIndex: reviewNoteSelectionHunkIndex(placement),
+        line: reviewNoteAnchorLine(item.entry.note).line,
+        threadedOrder,
+      };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
     .sort(
       (left, right) =>
         (fileOrder.get(left.fileKey) ?? 0) - (fileOrder.get(right.fileKey) ?? 0) ||
         left.hunkIndex - right.hunkIndex ||
-        left.line - right.line ||
+        // One file's notes share a placement kind, so only hunk notes compare by line.
+        (left.placement.kind === "hunk" ? left.line - right.line : 0) ||
         left.threadedOrder - right.threadedOrder,
     )
     .map(({ threadedOrder: _threadedOrder, ...item }) => item);
@@ -557,15 +579,49 @@ export function selectActiveStoredReviewNote(state: ActiveNoteState): ReviewStor
   )?.entry;
 }
 
+/**
+ * Whether a composer may open on one stored note: an edit or reply drafts at the note's owner
+ * hunk, so a file-level note on a hunkless file takes neither (removal still applies).
+ */
+function storedNoteTakesComposer(state: ActiveNoteState, entry: ReviewStoredNote) {
+  const file = selectReviewFileByKey(state, entry.note.fileKey);
+  return file !== undefined && reviewFileHasHunks(file);
+}
+
+/**
+ * Why the keyboard's edit or reply refuses the active note: a file-level note on a hunkless file
+ * takes no composer. Undefined when the active note takes one, or when edit has nothing to
+ * refuse because the active note is not the reviewer's own editable note.
+ */
+export function selectActiveFileLevelNoteRefusal(
+  state: ActiveNoteState,
+  kind: "edit" | "reply",
+): string | undefined {
+  const entry = selectActiveStoredReviewNote(state);
+  if (!entry || (kind === "edit" && !(entry.note.source === "user" && entry.note.editable))) {
+    return undefined;
+  }
+
+  const file = selectReviewFileByKey(state, entry.note.fileKey);
+  return file && !reviewFileHasHunks(file)
+    ? reviewFileLevelNoteRefusal(file.path, kind)
+    : undefined;
+}
+
 /** Editable reviewer note the keyboard acts on in the selected hunk. */
 export function selectActiveEditableReviewNoteId(state: ActiveNoteState) {
   const entry = selectActiveStoredReviewNote(state);
-  return entry?.note.source === "user" && entry.note.editable ? entry.note.id : undefined;
+  return entry?.note.source === "user" &&
+    entry.note.editable &&
+    storedNoteTakesComposer(state, entry)
+    ? entry.note.id
+    : undefined;
 }
 
 /** Replyable semantic note the keyboard acts on in the selected hunk. */
 export function selectActiveReplyableReviewNoteId(state: ActiveNoteState) {
-  return selectActiveStoredReviewNote(state)?.note.id;
+  const entry = selectActiveStoredReviewNote(state);
+  return entry && storedNoteTakesComposer(state, entry) ? entry.note.id : undefined;
 }
 
 /** Removable leaf note the keyboard acts on, including its owning collection. */
