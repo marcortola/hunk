@@ -64,6 +64,8 @@ export interface ReviewContentManifestFile {
   stats: ReviewFileStats;
   flags: ReviewFileFlags;
   contentIdentity: string;
+  /** Identity of the two blobs the file compares, when the producer declared full object ids. */
+  revisionIdentity?: string;
   /**
    * Identity of the expandable source behind the file, when it has one. The content
    * itself is fetched lazily and is not part of a deterministic snapshot; its identity is
@@ -111,6 +113,7 @@ export function buildReviewContentManifestFile(file: ReviewFile): ReviewContentM
     stats: { ...file.stats },
     flags: { ...file.flags },
     contentIdentity: file.contentIdentity,
+    ...(file.revisionIdentity !== undefined ? { revisionIdentity: file.revisionIdentity } : {}),
     ...(file.sourceIdentity !== undefined ? { sourceIdentity: file.sourceIdentity } : {}),
     splitLineCount: file.splitLineCount,
     unifiedLineCount: file.unifiedLineCount,

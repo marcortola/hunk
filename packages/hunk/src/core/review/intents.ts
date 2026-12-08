@@ -47,7 +47,9 @@ import {
   REVIEW_VIEWPORT_ANCHOR_REVEAL,
   reviewFileLevelNoteRefusal,
   type ReviewFileLevelNoteRefusalKind,
+  reviewExpandedLineSource,
   reviewFileHasHunks,
+  reviewNoteCreationBasis,
   reviewNotePlacement,
   type ReviewDraftNote,
   type ReviewRevealRequest,
@@ -538,14 +540,7 @@ function planDraftStart(
     side: preferred.side,
     line: preferred.line,
     targetKind: rangeTarget ? "range" : "line",
-    ...(expandedLineTarget
-      ? {
-          expandedLineSource: {
-            ...(file.sourceIdentity !== undefined ? { sourceIdentity: file.sourceIdentity } : {}),
-            sourceAttested: file.sourceAttested === true,
-          },
-        }
-      : {}),
+    ...(expandedLineTarget ? { expandedLineSource: reviewExpandedLineSource(file) } : {}),
     anchor,
     body: "",
   };
@@ -586,18 +581,24 @@ function draftForStoredNote(
     anchor.oldRange !== undefined && anchor.oldRange[0] !== anchor.oldRange[1];
   const newRangeIsMultiline =
     anchor.newRange !== undefined && anchor.newRange[0] !== anchor.newRange[1];
+  const targetKind =
+    (anchor.oldRange !== undefined && anchor.newRange !== undefined) ||
+    oldRangeIsMultiline ||
+    newRangeIsMultiline
+      ? ("range" as const)
+      : ("line" as const);
+  // A note on a line the hunks do not draw drafts there as an expanded line; recording the
+  // source behind it keeps the composer open through a reload that keeps the file's content.
+  const expandedLine =
+    targetKind === "line" && !reviewLineCoveredByHunks(file.hunks, target.side, target.line);
   const common = {
     id: requireFact(facts.draftId, "draftId"),
     fileKey: file.key,
     hunkIndex,
     side: target.side,
     line: target.line,
-    targetKind:
-      (anchor.oldRange !== undefined && anchor.newRange !== undefined) ||
-      oldRangeIsMultiline ||
-      newRangeIsMultiline
-        ? ("range" as const)
-        : ("line" as const),
+    targetKind,
+    ...(expandedLine ? { expandedLineSource: reviewExpandedLineSource(file) } : {}),
     anchor,
   };
   return mode === "edit"
@@ -760,7 +761,11 @@ function planUserNoteCreation(state: ReviewState, facts: ReviewIntentFacts): Rev
     );
   }
   const file = requireReviewFile(state, draft.fileKey);
-  requireHunk(file, draft.hunkIndex, draft.kind ?? "create");
+  // A draft a basis-only reload carried beneath a hunkless file's row saves as a file-level
+  // note at the anchor it already holds; any other draft must still name a hunk.
+  if (reviewFileHasHunks(file) || !draft.anchor) {
+    requireHunk(file, draft.hunkIndex, draft.kind ?? "create");
+  }
   if (isBlankReviewNoteBody(draft.body)) {
     return { actions: [{ type: "draft/cancel" }] };
   }
@@ -782,6 +787,9 @@ function planUserNoteCreation(state: ReviewState, facts: ReviewIntentFacts): Rev
     );
   }
 
+  const anchor = parent
+    ? parent.note.anchor
+    : (draft.anchor ?? reviewLineAnchor(file.hunks, draft));
   const note: ReviewStoredNote = {
     note: {
       id: noteId,
@@ -789,13 +797,14 @@ function planUserNoteCreation(state: ReviewState, facts: ReviewIntentFacts): Rev
       source: "user",
       originalSource: "user",
       fileKey: file.key,
-      anchor: parent ? parent.note.anchor : (draft.anchor ?? reviewLineAnchor(file.hunks, draft)),
+      anchor,
       summary: draft.body.trim(),
       author: "user",
       createdAt: requireFact(facts.timestamp, "timestamp"),
       editable: true,
     },
     resolution: parent?.resolution ?? "active",
+    creationBasis: reviewNoteCreationBasis(file, anchor, parent),
   };
   if (!reviewNoteWithinSizeLimit(note.note)) {
     throw new ReviewIntentPlanningError(
@@ -942,6 +951,7 @@ function planDirectUserNote(
       editable: true,
     },
     resolution: parent?.resolution ?? "active",
+    creationBasis: reviewNoteCreationBasis(file, anchor, parent),
   };
   if (!reviewNoteWithinSizeLimit(note.note)) {
     throw new ReviewIntentPlanningError(

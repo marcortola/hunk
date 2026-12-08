@@ -13,17 +13,21 @@ import {
   reviewLeadingGap,
   reviewTrailingGap,
 } from "./expansion";
-import { reviewCanonicalHunkLine } from "./geometry";
+import { reviewCanonicalHunkLine, reviewHunkRange } from "./geometry";
 import { REVIEW_FILE_JUMP_HUNK_INDEX, type ReviewNavigationFile } from "./navigation";
 import {
   isRenderableStoredReviewNote,
   reviewNoteAnchorLine,
   reviewFileHasHunks,
+  reviewFileRevisionsEqual,
   reviewFileLevelNoteRefusal,
   reviewNoteOwnerHunkIndex,
   reviewNotePlacement,
   reviewNoteVisibleByPolicy,
+  type ReviewExpandedGapState,
+  type ReviewExpansionMemo,
   type ReviewNotePlacement,
+  type ReviewSelectionMemo,
   type ReviewSemanticSelection,
   type ReviewState,
   type ReviewStoredNote,
@@ -63,26 +67,121 @@ export function isReviewNoteWithinClearScope(entry: ReviewStoredNote, fileKey?: 
   return fileKey === undefined || entry.note.fileKey === fileKey;
 }
 
-/**
- * Content-retirement policy: which files' content-derived state a new document voids.
- *
- * Expansion and loaded source text describe content, not a path. A file that disappears,
- * or that comes back backed by different source content, must not keep answering with
- * the lines the previous load produced.
- */
-export function reviewFileKeysWithRetiredContent(
+/** Keys of the previous document's files that are gone or whose replacement fails `keeps`. */
+function reviewFileKeysRetiredBy(
   previous: ReviewDocument,
   next: ReviewDocument,
+  keeps: (file: ReviewFile, replacement: ReviewFile) => boolean,
 ): ReadonlySet<string> {
   const nextByKey = new Map(next.files.map((file) => [file.key, file] as const));
   return new Set(
     previous.files
       .filter((file) => {
         const replacement = nextByKey.get(file.key);
-        return !replacement || replacement.sourceIdentity !== file.sourceIdentity;
+        return !replacement || !keeps(file, replacement);
       })
       .map((file) => file.key),
   );
+}
+
+/**
+ * Source-retirement policy: which files' loaded source text a new document voids.
+ *
+ * Loaded text describes the source behind a file, not a path. A file that disappears, or
+ * comes back backed by different source (`sourceIdentity`), must not keep answering with the
+ * text the previous load produced. A reload that only reshaped the diff of the same blobs
+ * keeps it; whether the reader attested its snapshot is decided where the text is kept.
+ */
+export function reviewFileKeysWithRetiredSource(
+  previous: ReviewDocument,
+  next: ReviewDocument,
+): ReadonlySet<string> {
+  return reviewFileKeysRetiredBy(
+    previous,
+    next,
+    (file, replacement) => replacement.sourceIdentity === file.sourceIdentity,
+  );
+}
+
+/**
+ * Expansion-retirement policy: which files' expanded gaps a new document voids.
+ *
+ * A gap id names a position between this diff's hunks, so it outlives neither the source
+ * behind the file nor the diff that laid out its gaps: a file whose source retired, or whose
+ * content identity changed, closes every expanded gap rather than opening a different gap
+ * under the same id.
+ */
+export function reviewFileKeysWithRetiredExpansion(
+  previous: ReviewDocument,
+  next: ReviewDocument,
+): ReadonlySet<string> {
+  return reviewFileKeysRetiredBy(
+    previous,
+    next,
+    (file, replacement) =>
+      replacement.sourceIdentity === file.sourceIdentity &&
+      replacement.contentIdentity === file.contentIdentity,
+  );
+}
+
+/** The expanded gaps and expansion memo one reload leaves behind. */
+export interface ReviewExpansionReconcile {
+  expandedGaps: ReviewExpandedGapState[];
+  expansionMemo: ReviewExpansionMemo[] | undefined;
+}
+
+/**
+ * Expansion-memo policy: which gaps a reload closes, remembers, and reopens.
+ *
+ * Gaps close as `reviewFileKeysWithRetiredExpansion` says. When only a file's diff basis changed
+ * (`reviewFileRevisionsEqual`), the gaps it had open are remembered under the diff that laid
+ * them out, and a later reload that brings that exact diff back reopens them, so a basis round
+ * trip, even through a state with no hunks, returns the expansion it started with. A gap id is
+ * reopened only on the diff that issued it, never on a different gap. Each file keeps one memo:
+ * a reload that closes open gaps replaces it, one that closes none keeps it until its diff
+ * returns, and a real edit, an unknown revision, or a file gone forgets it. Returns the same
+ * objects when no expansion retires.
+ */
+export function reconcileReviewExpansionForBasisChange(
+  state: Pick<ReviewState, "document" | "expandedGaps" | "expansionMemo">,
+  next: ReviewDocument,
+): ReviewExpansionReconcile {
+  const retired = reviewFileKeysWithRetiredExpansion(state.document, next);
+  if (retired.size === 0) {
+    return { expandedGaps: state.expandedGaps, expansionMemo: state.expansionMemo };
+  }
+
+  const nextByKey = new Map(next.files.map((file) => [file.key, file] as const));
+  const memoByKey = new Map((state.expansionMemo ?? []).map((memo) => [memo.fileKey, memo]));
+  const expandedGaps = state.expandedGaps.filter((gap) => !retired.has(gap.fileKey));
+  for (const previous of state.document.files) {
+    if (!retired.has(previous.key)) continue;
+    const memo = memoByKey.get(previous.key);
+    memoByKey.delete(previous.key);
+    const replacement = nextByKey.get(previous.key);
+    if (!replacement || !reviewFileRevisionsEqual(previous, replacement)) continue;
+
+    const openGapIds = state.expandedGaps
+      .filter((gap) => gap.fileKey === previous.key && gap.expanded)
+      .map((gap) => gap.gapId);
+    if (openGapIds.length > 0) {
+      memoByKey.set(previous.key, {
+        fileKey: previous.key,
+        contentIdentity: previous.contentIdentity,
+        gapIds: openGapIds,
+      });
+    }
+    if (memo?.contentIdentity === replacement.contentIdentity) {
+      for (const gapId of memo.gapIds) {
+        expandedGaps.push({ fileKey: previous.key, gapId, expanded: true });
+      }
+    } else if (memo && openGapIds.length === 0) {
+      memoByKey.set(previous.key, memo);
+    }
+  }
+
+  const expansionMemo = [...memoByKey.values()];
+  return { expandedGaps, expansionMemo: expansionMemo.length > 0 ? expansionMemo : undefined };
 }
 
 /** The file facts the shared filter reads. */
@@ -200,6 +299,114 @@ export function selectNormalizedSelection(
     fileKey: file.key,
     hunkIndex: Math.min(Math.max(state.selection.hunkIndex, 0), Math.max(0, file.hunks.length - 1)),
   };
+}
+
+/** The selection and selection memo one reload leaves behind. */
+export interface ReviewSelectionRemap {
+  selection: ReviewSemanticSelection;
+  selectionMemo: ReviewSelectionMemo | undefined;
+}
+
+/** Select one hunk of the selected file, reusing the selection object when nothing moves. */
+function reviewSelectionAtHunk(selection: ReviewSemanticSelection, hunkIndex: number) {
+  return hunkIndex === selection.hunkIndex ? selection : { fileKey: selection.fileKey, hunkIndex };
+}
+
+/**
+ * Selection-remap policy: where the selection lands when a reload reshapes the selected file's
+ * diff without changing its blobs (`reviewFileRevisionsEqual`), and what it remembers.
+ *
+ * The hunk index alone means nothing once hunks were reshaped, so the selection moves to the
+ * first new hunk overlapping the lines the selected hunk covered, else to the hunk nearest
+ * them by line distance; on a tie the earlier hunk wins. Lines are read on the new side, the
+ * old side for a deleted file. A file left without hunks is selected at its file jump.
+ *
+ * Selection-memo policy: every such reload remembers the selection it started from (the first
+ * one, while a memo is held), and a later reload that brings that exact diff back restores the
+ * remembered hunk instead of measuring, so a basis round trip, even through a state with no
+ * hunks, returns to the hunk it started on. Reloads in between measure from the remembered
+ * lines. A reload that keeps the file's diff keeps the memo; a real edit, an unknown revision,
+ * or a file gone forgets it and keeps the selection as it was, as does a selected hunk that did
+ * not exist. The reviewer's own navigation forgets it too (`reviewSelectionMemoAfterSelect`).
+ * Returns the same selection and memo objects when nothing changes.
+ */
+export function remapReviewSelectionForBasisChange(
+  state: Pick<ReviewState, "document" | "selection" | "selectionMemo">,
+  next: ReviewDocument,
+): ReviewSelectionRemap {
+  const { selection } = state;
+  const memo = state.selectionMemo?.fileKey === selection.fileKey ? state.selectionMemo : undefined;
+  const previous = selectReviewFileByKey(state, selection.fileKey);
+  const replacement = previous && next.files.find((file) => file.key === previous.key);
+  if (!previous || !replacement) return { selection, selectionMemo: undefined };
+  if (previous.contentIdentity === replacement.contentIdentity) {
+    return { selection, selectionMemo: memo };
+  }
+  if (!reviewFileRevisionsEqual(previous, replacement)) {
+    return { selection, selectionMemo: undefined };
+  }
+
+  if (memo?.contentIdentity === replacement.contentIdentity) {
+    return {
+      selection: reviewSelectionAtHunk(selection, memo.hunkIndex),
+      selectionMemo: undefined,
+    };
+  }
+
+  let reference = memo;
+  if (!reference) {
+    const selected = previous.hunks[selection.hunkIndex];
+    if (!selected) return { selection, selectionMemo: undefined };
+    const side = previous.changeKind === "deleted" ? "old" : "new";
+    const [start, end] = reviewHunkRange(selected, side);
+    reference = {
+      fileKey: previous.key,
+      contentIdentity: previous.contentIdentity,
+      hunkIndex: selection.hunkIndex,
+      side,
+      start,
+      end,
+    };
+  }
+
+  if (!reviewFileHasHunks(replacement)) {
+    return {
+      selection: reviewSelectionAtHunk(selection, REVIEW_FILE_JUMP_HUNK_INDEX),
+      selectionMemo: reference,
+    };
+  }
+
+  let nearest = 0;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  const { side, start, end } = reference;
+  replacement.hunks.forEach((hunk, index) => {
+    const [hunkStart, hunkEnd] = reviewHunkRange(hunk, side);
+    const distance = hunkEnd < start ? start - hunkEnd : hunkStart > end ? hunkStart - end : 0;
+    if (distance < nearestDistance) {
+      nearest = index;
+      nearestDistance = distance;
+    }
+  });
+
+  return { selection: reviewSelectionAtHunk(selection, nearest), selectionMemo: reference };
+}
+
+/**
+ * Selection-memo policy for a selection change: the reviewer's own navigation to another hunk
+ * or file forgets the memo, so a later basis reload measures from where they are now.
+ * Reconciliation (a selection without a reveal request) and re-selecting the remembered
+ * position keep it.
+ */
+export function reviewSelectionMemoAfterSelect(
+  state: Pick<ReviewState, "selection" | "selectionMemo">,
+  next: ReviewSemanticSelection,
+  userDriven: boolean,
+): ReviewSelectionMemo | undefined {
+  const memo = state.selectionMemo;
+  if (!memo || !userDriven) return memo;
+  return next.fileKey === state.selection.fileKey && next.hunkIndex === state.selection.hunkIndex
+    ? memo
+    : undefined;
 }
 
 /**
@@ -525,8 +732,8 @@ export interface ReviewNavigableStoredNote extends ReviewVisibleThreadedStoredNo
  * Order visible stored notes exactly as keyboard note navigation walks them.
  *
  * Notes walk in file order, then hunk, then anchor line, then thread order. A hunkless file's
- * file-level notes stack beneath its row in thread order rather than by line, so they walk in
- * that stacked order on every surface.
+ * file-level notes walk in the same line order they stack in beneath its row
+ * (`orderReviewFileLevelNotes`), so every surface lists them alike.
  */
 export function selectNavigableStoredReviewNotes(
   state: ActiveNoteState,
@@ -555,8 +762,7 @@ export function selectNavigableStoredReviewNotes(
       (left, right) =>
         (fileOrder.get(left.fileKey) ?? 0) - (fileOrder.get(right.fileKey) ?? 0) ||
         left.hunkIndex - right.hunkIndex ||
-        // One file's notes share a placement kind, so only hunk notes compare by line.
-        (left.placement.kind === "hunk" ? left.line - right.line : 0) ||
+        left.line - right.line ||
         left.threadedOrder - right.threadedOrder,
     )
     .map(({ threadedOrder: _threadedOrder, ...item }) => item);

@@ -391,6 +391,34 @@ describe("review render plan", () => {
     }
   });
 
+  // Intent: cards for undrawn lines gather beside their gap owner's row and read in line order,
+  // whatever order the stream listed them in (the open draft comes last).
+  test("stacks notes on collapsed lines beside one row by anchor line", () => {
+    const theme = resolveTheme("github-dark-default", null);
+    const file = createDiffFile("stacked", "stacked.ts", TWELVE_LINES_BEFORE, TWELVE_LINES_AFTER);
+    const note = (id: string, line: number) =>
+      createVisibleAgentNote(file.metadata.hunks, {
+        id,
+        annotation: { newRange: [line, line], summary: id },
+      });
+    const plannedRows = buildReviewRenderPlan({
+      fileId: file.id,
+      rows: buildSplitRows(file, null, theme),
+      selectedHunkIndex: 1,
+      showHunkHeaders: true,
+      visibleAgentNotes: [note("line-7", 7), note("line-6", 6)],
+    });
+
+    expect(
+      plannedRows.flatMap((row) =>
+        row.kind === "inline-note" ? [[row.annotationId, row.noteIndex, row.noteCount]] : [],
+      ),
+    ).toEqual([
+      ["line-6", 0, 2],
+      ["line-7", 1, 2],
+    ]);
+  });
+
   test("places a note on an expanded gap line beside that line", () => {
     const theme = resolveTheme("github-dark-default", null);
     const file = createDiffFile("expanded", "expanded.ts", TWELVE_LINES_BEFORE, TWELVE_LINES_AFTER);
@@ -469,7 +497,7 @@ describe("review render plan", () => {
 
   // Intent: a hunkless file's cards stack beneath its row, and each counts among the notes on
   // its own anchor line, as a hunk's cards count per row, so a lone note reads as one note.
-  test("counts a hunkless file's notes per anchor line", () => {
+  test("stacks a hunkless file's notes by anchor line and counts them per line", () => {
     const note = (id: string, line: number) =>
       createVisibleAgentNote([], {
         id,
@@ -486,8 +514,8 @@ describe("review render plan", () => {
       ),
     ).toEqual([
       ["first", 0, 2],
-      ["lone", 0, 1],
       ["second", 1, 2],
+      ["lone", 0, 1],
     ]);
   });
 });

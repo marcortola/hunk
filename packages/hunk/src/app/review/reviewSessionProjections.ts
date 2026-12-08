@@ -18,6 +18,7 @@ import {
 import { utf8ByteLength } from "../../core/review/validation";
 import {
   buildReviewAnnotationIndex,
+  reviewAnnotationAnchor,
   reviewNoteSource,
   type ReviewAnnotationTarget,
 } from "../../core/review/annotations";
@@ -30,12 +31,13 @@ import {
 } from "../../core/review/selectors";
 import {
   isRenderableStoredReviewNote,
+  orderReviewFileLevelNotes,
   reviewFileHasHunks,
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
   type ReviewState,
 } from "../../core/review/state";
-import type { ReviewDocument, ReviewNote } from "../../core/review/types";
+import type { ReviewDocument, ReviewNote, ReviewRangeAnchor } from "../../core/review/types";
 import type { DiffFile } from "../../core/changeset/model";
 import type { AgentAnnotation } from "../../extension-api/types";
 import { noDiffFileMatchesMessage } from "../../session/agent/errors";
@@ -201,7 +203,8 @@ export interface SessionNoteSummaries {
  * List the live comments and inline notes a daemon snapshot publishes, within one byte budget.
  *
  * Live comments come in file order then arrival order; inline notes come per file as sidecar
- * annotations and then stored notes in thread order. The snapshot repeats each stored note's
+ * annotations and then stored notes in thread order, a hunkless file's ordered by anchor line as
+ * they stack beneath its row (`orderReviewFileLevelNotes`). The snapshot repeats each stored note's
  * text in both lists, so the daemon's per-session ceiling is shared by both lists and the
  * sidecar annotations (`MAX_SNAPSHOT_NOTE_SUMMARY_BYTES`). Stored notes claim the budget first,
  * in thread order, so the reviewer's own notes and agent comments outrank launch-input sidecar
@@ -273,6 +276,7 @@ export function buildSessionNoteSummaries(
   // accepting it (the terminal still draws them all).
   const sidecarBudget = createSidecarProjectionBudget(remainingBytes);
   for (const file of files) {
+    const fileNotes: Array<{ summary: SessionReviewNoteSummary; anchor: ReviewRangeAnchor }> = [];
     (file.agent?.annotations ?? []).forEach((annotation, index) => {
       const source = reviewNoteSource(annotation);
       const summary: SessionReviewNoteSummary = {
@@ -291,13 +295,21 @@ export function buildSessionNoteSummaries(
         editable: false,
       };
       if (sidecarBudget.admitSize(utf8ByteLength(JSON.stringify(summary)))) {
-        reviewNotes.push(summary);
+        fileNotes.push({
+          summary,
+          anchor: reviewAnnotationAnchor(file.metadata.hunks, annotation),
+        });
       }
     });
 
     for (const note of storedByFileId.get(file.id) ?? []) {
-      reviewNotes.push(noteSummaryById.get(note.id)!);
+      fileNotes.push({ summary: noteSummaryById.get(note.id)!, anchor: note.anchor });
     }
+
+    const ordered = reviewFileHasHunks(file.metadata)
+      ? fileNotes
+      : orderReviewFileLevelNotes(fileNotes, (item) => item);
+    reviewNotes.push(...ordered.map(({ summary }) => summary));
   }
 
   return { liveComments, reviewNotes };

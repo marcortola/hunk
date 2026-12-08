@@ -62,8 +62,10 @@ import {
   type ReviewSelectionScope,
 } from "../../core/review/navigation";
 import {
-  reviewFileKeysWithRetiredContent,
+  reviewFileKeysWithRetiredExpansion,
+  reviewFileKeysWithRetiredSource,
   selectNavigableStoredReviewNotes,
+  selectReviewFileByKey,
   selectNormalizedSelection,
 } from "../../core/review/selectors";
 import {
@@ -327,10 +329,11 @@ export class ReviewSessionHost {
    * Replace the review's file set, as a soft reload does.
    *
    * The store reconciles its own content-derived state. The host retires in-flight source
-   * loads for files whose content changed, carries agent marks only onto files that came back
-   * with identical content, and refetches source for gaps that stayed open but lost their
-   * unattested text. Returns the semantic keys whose content was retired, so a surface can
-   * drop bookkeeping of its own for them.
+   * loads for files whose source changed (a reload that only reshaped the diff of the same
+   * blobs keeps them), carries agent marks only onto files that came back with identical
+   * content, and refetches source for gaps that stayed open but lost their unattested text.
+   * Returns the semantic keys whose expanded gaps were retired, so a surface can drop
+   * bookkeeping of its own for them.
    */
   replaceFiles(
     files: DiffFile[],
@@ -346,10 +349,10 @@ export class ReviewSessionHost {
       return new Set();
     }
 
-    const retiredFileKeys = reviewFileKeysWithRetiredContent(previous, document);
-    for (const fileKey of retiredFileKeys) {
+    for (const fileKey of reviewFileKeysWithRetiredSource(previous, document)) {
       this.sourceLoadRequests.delete(fileKey);
     }
+    const retiredExpansionKeys = reviewFileKeysWithRetiredExpansion(previous, document);
     this.files = files;
     this.document = document;
     this.fileIndex = indexReviewFiles(document, files);
@@ -368,7 +371,7 @@ export class ReviewSessionHost {
     }
     this.repairSelection();
     this.reloadOpenGapSources();
-    return retiredFileKeys;
+    return retiredExpansionKeys;
   }
 
   /**
@@ -825,7 +828,11 @@ export class ReviewSessionHost {
       new Date(this.now()).toISOString(),
       target.hunkIndex,
     );
-    const stored = liveCommentToStoredNote(liveComment, fileKey, file.metadata.hunks, replyParent);
+    const stored = liveCommentToStoredNote(
+      liveComment,
+      this.requireReviewFile(fileKey),
+      replyParent,
+    );
     requireReviewNoteCapacity(this.store.getSnapshot(), { add: [stored.note] });
     this.store.dispatch({ type: "notes/add-live", notes: [stored] });
 
@@ -874,8 +881,7 @@ export class ReviewSessionHost {
       const notes = prepared.map((entry) =>
         liveCommentToStoredNote(
           entry.liveComment,
-          entry.fileKey,
-          entry.file.metadata.hunks,
+          this.requireReviewFile(entry.fileKey),
           entry.replyParent,
         ),
       );
@@ -1299,6 +1305,15 @@ export class ReviewSessionHost {
       markupWidth: this.nominalNoteMarkupWidth,
       ...(markupNotes.length > 0 ? { markupNotes } : {}),
     };
+  }
+
+  /** Return the semantic file one resolved comment lands in; the file index shares its keys. */
+  private requireReviewFile(fileKey: string) {
+    const file = selectReviewFileByKey({ document: this.document }, fileKey);
+    if (!file) {
+      throw new Error(`No review file matches key ${fileKey}.`);
+    }
+    return file;
   }
 
   /** Resolve one root or reply comment against the review's files and stored notes. */

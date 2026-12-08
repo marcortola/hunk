@@ -14,6 +14,7 @@ import type { DiffFile } from "../changeset/model";
 import {
   reviewFileContentIdentity,
   reviewFileKey,
+  reviewRevisionIdentity,
   reviewSourceIdentity,
   type ReviewFileContentIdentityInput,
 } from "./identity";
@@ -151,10 +152,21 @@ function projectReviewFile(file: DiffFile, sourceLabel: string, duplicateIndex: 
   const hunks = file.metadata.hunks.map(projectReviewHunk);
   const identityInput = contentIdentityInput(file, hunks);
   const contentIdentity = reviewFileContentIdentity(identityInput);
+  const changeKind = identityInput.changeKind as ReviewFileChangeKind;
+  const revisionIdentity = reviewRevisionIdentity({
+    path: file.path,
+    ...(file.previousPath !== undefined ? { previousPath: file.previousPath } : {}),
+    changeKind,
+    ...(file.metadata.prevObjectId !== undefined
+      ? { oldObjectId: file.metadata.prevObjectId }
+      : {}),
+    ...(file.metadata.newObjectId !== undefined ? { newObjectId: file.metadata.newObjectId } : {}),
+  });
   const sourceIdentity = file.sourceFetcher
     ? reviewSourceIdentity({
         path: file.path,
         contentIdentity,
+        ...(revisionIdentity !== undefined ? { revisionIdentity } : {}),
         ...(file.sourceFetcher.cacheKey !== undefined
           ? { fetcherCacheKey: file.sourceFetcher.cacheKey }
           : {}),
@@ -175,7 +187,7 @@ function projectReviewFile(file: DiffFile, sourceLabel: string, duplicateIndex: 
     runtimeId: file.id,
     path: file.path,
     ...(file.previousPath !== undefined ? { previousPath: file.previousPath } : {}),
-    changeKind: identityInput.changeKind as ReviewFileChangeKind,
+    changeKind,
     ...(file.language !== undefined ? { language: file.language } : {}),
     ...(file.agent?.summary !== undefined ? { agentSummary: file.agent.summary } : {}),
     stats: identityInput.stats,
@@ -198,6 +210,7 @@ function projectReviewFile(file: DiffFile, sourceLabel: string, duplicateIndex: 
       : {}),
     hunks,
     contentIdentity,
+    ...(revisionIdentity !== undefined ? { revisionIdentity } : {}),
     ...(sourceIdentity !== undefined ? { sourceIdentity, sourceAttested } : {}),
   } satisfies ReviewFile;
 }

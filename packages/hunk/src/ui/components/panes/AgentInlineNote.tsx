@@ -4,7 +4,8 @@ import {
   EditorView,
   type TextareaRenderable,
 } from "@opentui/core";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRenderer } from "@opentui/react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { DiffFile } from "../../../core/changeset/model";
 import { reviewNoteThreadTitle } from "../../../core/review/noteLabels";
 import type { LayoutMode } from "../../../core/run/commandInputs";
@@ -167,6 +168,9 @@ export function measureAgentInlineNoteHeight({
   return 3 + bodyLineCount;
 }
 
+/** Prefix of every note composer's editor id; a review has at most one open composer. */
+const DRAFT_EDITOR_ID_PREFIX = "draft-note-editor:";
+
 /** Render the note card itself before the start of an annotated range. */
 export function AgentInlineNote({
   annotation,
@@ -210,6 +214,8 @@ export function AgentInlineNote({
   width: number;
 }) {
   const textareaRef = useRef<TextareaRenderable | null>(null);
+  const renderer = useRenderer();
+  const editorId = `${DRAFT_EDITOR_ID_PREFIX}${useId()}`;
   const [actionsHovered, setActionsHovered] = useState(false);
   const [hoveredActionId, setHoveredActionId] = useState<string | null>(null);
   const isDraft = Boolean(draft);
@@ -247,6 +253,14 @@ export function AgentInlineNote({
 
     textarea.blur = () => {
       originalBlur();
+      // A reload that moves the open draft (beside another hunk, or beneath a file left with no
+      // hunks) mounts a replacement composer, which takes focus from this one as it is created:
+      // the draft keeps the keyboard, and the caret stays where the reviewer left it.
+      const next = renderer.currentFocusedEditor;
+      if (next !== null && next !== textarea && next.id.startsWith(DRAFT_EDITOR_ID_PREFIX)) {
+        next.cursorOffset = textarea.cursorOffset;
+        return;
+      }
       if (active) {
         draft.onBlur?.();
       }
@@ -257,7 +271,7 @@ export function AgentInlineNote({
       textarea.focus = originalFocus;
       textarea.blur = originalBlur;
     };
-  }, [draft]);
+  }, [draft, renderer]);
 
   const rangeLabel = annotationRangeLabel(annotation, file);
   const locationTitle = `${inlineNoteTitle(annotation, noteIndex, noteCount)} - ${rangeLabel}`;
@@ -645,6 +659,7 @@ export function AgentInlineNote({
           <box style={{ width: 1, height: draftTextareaRows, backgroundColor: theme.panel }} />
           <textarea
             ref={textareaRef}
+            id={editorId}
             width={draftContentWidth}
             height={draftTextareaRows}
             initialValue={draft.body}

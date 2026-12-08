@@ -14,13 +14,15 @@
  * Cards are grouped per anchor line, because Pierre renders one annotation slot per line. A
  * thread's cards follow its root and carry its id, so the renderer draws one frame per thread;
  * each card keeps its visible depth, capped at three as in the terminal. Sidecar annotations come first, then stored notes in thread order, which is the
- * order the producer lists them in.
+ * order the producer lists them in. A hunkless file's group orders its threads by root anchor
+ * line (`orderReviewFileLevelNotes`), keeping that order among threads on one line.
  */
 import { reviewCanonicalHunkLine, type ReviewHunkSpan } from "../../core/review/geometry";
 import { reviewNoteAge, reviewNoteThreadTitle } from "../../core/review/noteLabels";
 import { reviewNoteListOrigin } from "../../core/review/noteList";
 import { selectVisibleThreadedStoredReviewNotes } from "../../core/review/selectors";
 import {
+  orderReviewFileLevelNotes,
   reviewFileHasHunks,
   reviewNoteAnchorLine,
   reviewNoteOwnerHunkIndex,
@@ -218,9 +220,11 @@ export function planReviewFileNotes({
   now = Date.now(),
 }: PlanReviewFileNotesInput): WebNoteGroup[] {
   // A hunkless file has no line to hang a card beside, so every card stacks beneath its header
-  // in one file-level group, in review order, and offers no composer action.
+  // in one file-level group, ordered by its thread root's anchor line
+  // (`orderReviewFileLevelNotes`), and offers no composer action.
   const fileLevel = !reviewFileHasHunks(file);
   const groups = new Map<string, WebNoteGroup>();
+  const rootByCard = new Map<WebNoteCard, ReviewNote>();
   const place = (root: ReviewNote) => {
     const { side, line } = fileLevel
       ? reviewNoteAnchorLine(root)
@@ -237,40 +241,49 @@ export function planReviewFileNotes({
   for (const entry of sidecar) {
     if (entry.note.fileKey !== file.key) continue;
     if (!reviewNoteVisibleByPolicy(entry.note, state.showAgentNotes)) continue;
-    place(entry.note).cards.push(
-      cardFor(
-        entry.note,
-        entry.note.id,
-        "sidecar",
-        entry.resolution === "stale",
-        0,
-        now,
-        !fileLevel,
-      ),
+    const card = cardFor(
+      entry.note,
+      entry.note.id,
+      "sidecar",
+      entry.resolution === "stale",
+      0,
+      now,
+      !fileLevel,
     );
+    place(entry.note).cards.push(card);
+    rootByCard.set(card, entry.note);
   }
 
   // Threads arrive depth-first, so each reply follows its visible root.
   let current: WebNoteGroup | undefined;
-  let threadId = "";
+  let root: ReviewNote | undefined;
   for (const item of selectVisibleThreadedStoredReviewNotes(state)) {
     const { note, resolution } = item.entry;
     if (note.fileKey !== file.key) continue;
-    if (item.visibleDepth === 0 || !current) {
+    if (item.visibleDepth === 0 || !current || !root) {
       current = place(note);
-      threadId = note.id;
+      root = note;
     }
-    current.cards.push(
-      cardFor(
-        note,
-        threadId,
-        note.source === "user" ? "user" : "live",
-        resolution === "stale",
-        item.visibleDepth,
-        now,
-        !fileLevel,
-      ),
+    const card = cardFor(
+      note,
+      root.id,
+      note.source === "user" ? "user" : "live",
+      resolution === "stale",
+      item.visibleDepth,
+      now,
+      !fileLevel,
     );
+    current.cards.push(card);
+    rootByCard.set(card, root);
+  }
+
+  const fileGroup = fileLevel ? groups.get("file") : undefined;
+  if (fileGroup) {
+    // Every card in the group was recorded with its root above.
+    fileGroup.cards = orderReviewFileLevelNotes(fileGroup.cards, (card) => rootByCard.get(card)!);
+    const first = reviewNoteAnchorLine(rootByCard.get(fileGroup.cards[0]!)!);
+    fileGroup.side = first.side;
+    fileGroup.line = first.line;
   }
 
   return [...groups.values()];

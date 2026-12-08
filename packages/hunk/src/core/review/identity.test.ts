@@ -3,7 +3,9 @@ import {
   reviewContentDigest,
   reviewFileContentIdentity,
   reviewFileKey,
+  reviewRevisionIdentity,
   reviewSourceIdentity,
+  type ReviewRevisionIdentityInput,
 } from "./identity";
 
 /** The facts one unchanged file reports every time it is projected. */
@@ -123,5 +125,72 @@ describe("reviewSourceIdentity", () => {
     expect(reviewSourceIdentity({ ...base, fetcherCacheKey: "worktree:2" })).not.toBe(
       reviewSourceIdentity({ ...base, fetcherCacheKey: "worktree:1" }),
     );
+  });
+
+  test("folds the revision in place of the content when the revision is known", () => {
+    const revised = { ...base, revisionIdentity: "revision:1" };
+
+    expect(reviewSourceIdentity({ ...revised, contentIdentity: "content-2" })).toBe(
+      reviewSourceIdentity(revised),
+    );
+    expect(reviewSourceIdentity({ ...revised, revisionIdentity: "revision:2" })).not.toBe(
+      reviewSourceIdentity(revised),
+    );
+  });
+});
+
+describe("reviewRevisionIdentity", () => {
+  const OLD = "37a446ec046c88f53322e1f2ec92d9d8cd738baa";
+  const NEW = "1116403f7c4dbc85e9b967f4e9e3739130892fa1";
+  const ZERO = "0".repeat(40);
+  const base: ReviewRevisionIdentityInput = {
+    path: "src/alpha.ts",
+    changeKind: "change",
+    oldObjectId: OLD,
+    newObjectId: NEW,
+  };
+  const known = reviewRevisionIdentity(base);
+
+  test("is known for full SHA-1 and SHA-256 ids and ignores their case", () => {
+    expect(known).toMatch(/^revision:[0-9a-f]{32}$/);
+    expect(
+      reviewRevisionIdentity({ ...base, oldObjectId: OLD.toUpperCase(), newObjectId: NEW }),
+    ).toBe(known);
+    expect(
+      reviewRevisionIdentity({ ...base, oldObjectId: "a".repeat(64), newObjectId: "b".repeat(64) }),
+    ).toMatch(/^revision:/);
+  });
+
+  test.each([
+    ["an abbreviated id", { oldObjectId: OLD.slice(0, 7) }],
+    ["ids of two widths", { newObjectId: "b".repeat(64) }],
+    ["a non-hex id", { newObjectId: `${NEW.slice(0, 39)}g` }],
+    ["a missing id on a present side", { newObjectId: undefined }],
+    ["a zero id on a side the change kind says exists", { oldObjectId: ZERO }],
+    ["a real id on the absent side of a new file", { changeKind: "new" as const }],
+    ["a real id on the absent side of a deleted file", { changeKind: "deleted" as const }],
+  ])("is unknown for %s", (_case, overrides) => {
+    expect(reviewRevisionIdentity({ ...base, ...overrides })).toBeUndefined();
+  });
+
+  test("accepts a zero or omitted id only on the side the change kind says is absent", () => {
+    const added = reviewRevisionIdentity({ ...base, changeKind: "new", oldObjectId: ZERO });
+    const deleted = reviewRevisionIdentity({ ...base, changeKind: "deleted", newObjectId: ZERO });
+
+    expect(added).toMatch(/^revision:/);
+    expect(reviewRevisionIdentity({ ...base, changeKind: "new", oldObjectId: undefined })).toBe(
+      added,
+    );
+    expect(deleted).toMatch(/^revision:/);
+    expect(reviewRevisionIdentity({ ...base, changeKind: "deleted", newObjectId: undefined })).toBe(
+      deleted,
+    );
+  });
+
+  test("moves with either blob or the paths, and ignores how the change is shaped", () => {
+    expect(reviewRevisionIdentity({ ...base, newObjectId: OLD })).not.toBe(known);
+    expect(reviewRevisionIdentity({ ...base, path: "src/beta.ts" })).not.toBe(known);
+    expect(reviewRevisionIdentity({ ...base, previousPath: "src/old.ts" })).not.toBe(known);
+    expect(reviewRevisionIdentity({ ...base, changeKind: "rename-changed" })).toBe(known);
   });
 });

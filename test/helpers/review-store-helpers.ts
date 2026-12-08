@@ -23,6 +23,7 @@ export interface TestReviewFileInput {
   sourceIdentity?: string;
   sourceAttested?: boolean;
   contentIdentity?: string;
+  revisionIdentity?: string;
   patch?: string;
 }
 
@@ -89,6 +90,7 @@ export function createTestReviewFile(input: TestReviewFileInput): ReviewFile {
     deletionLines: hunks.flatMap((hunk) => [`a${hunk.index}`, `B${hunk.index}`, `c${hunk.index}`]),
     hunks,
     contentIdentity: input.contentIdentity ?? `content:${input.key}`,
+    ...(input.revisionIdentity !== undefined ? { revisionIdentity: input.revisionIdentity } : {}),
     ...(input.sourceIdentity !== undefined ? { sourceIdentity: input.sourceIdentity } : {}),
     ...(input.sourceAttested !== undefined ? { sourceAttested: input.sourceAttested } : {}),
   };

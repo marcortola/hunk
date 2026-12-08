@@ -94,10 +94,18 @@ describe("NoteComposerStore", () => {
     expect(new NoteComposerStore("s1", storage).getSnapshot()).toEqual([]);
   });
 
+  // Intent: the page sees content identities only, so a reload that changes just how a file's
+  // diff is shown (whitespace ignored) also marks its composer changed: the text stays and the
+  // send is refused, while the terminal keeps its draft across the same reload.
   test("marks a draft whose file content changed or disappeared", () => {
     const store = new NoteComposerStore("s1", createTestStorage());
     const kept = store.open(NEW_NOTE);
-    const moved = store.open({ ...NEW_NOTE, fileKey: "file:b", contentIdentity: "content:b" });
+    const moved = store.open({
+      ...NEW_NOTE,
+      fileKey: "file:b",
+      contentIdentity: "content:b",
+      body: "Half written.",
+    });
     const gone = store.open({ ...NEW_NOTE, fileKey: "file:c", contentIdentity: "content:c" });
     store.reconcileContent(
       new Map([
@@ -112,6 +120,9 @@ describe("NoteComposerStore", () => {
       "changed",
       "editing",
     ]);
+    expect(store.getSnapshot().find((composer) => composer.key === moved)?.body).toBe(
+      "Half written.",
+    );
   });
 
   test("closes a sent composer once the shared state reaches its position", () => {

@@ -194,15 +194,22 @@ export interface ReviewFile {
   /** Digest of every renderer-neutral fact above; equal content means equal identity. */
   contentIdentity: string;
   /**
-   * Opaque identity of the content backing this file's expandable source. State derived
-   * from that content survives a reload only while this value is unchanged.
+   * Opaque identity of the two blobs this file compares, present only when the producer
+   * declared full object ids (`reviewRevisionIdentity`). Equal revisions with different
+   * content identities mean only the diff basis changed (whitespace handling, context
+   * width): the lines notes point at are the same lines, shown through other hunks.
+   */
+  revisionIdentity?: string;
+  /**
+   * Opaque identity of the content backing this file's expandable source. Loaded source
+   * survives a reload only while this value is unchanged.
    */
   sourceIdentity?: string;
   /**
    * True when the source reader vouched for `sourceIdentity` with its own cache key, so
    * the full source cannot have changed behind an unchanged identity. Loaded source text
-   * survives a reload only when attested; expansion state needs only the identity, since
-   * gap geometry is a fact of the diff content alone.
+   * survives a reload only when attested; expansion state also needs the content identity
+   * unchanged, since gap geometry is a fact of the diff content.
    */
   sourceAttested?: boolean;
 }

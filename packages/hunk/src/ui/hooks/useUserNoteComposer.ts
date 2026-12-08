@@ -2,7 +2,7 @@
  * Coordinates terminal user-note targeting, draft focus, and public note events.
  * Semantic draft and saved-note transitions remain owned by the terminal review controller.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ReviewIntentPlanningError,
   type ReviewIntentPlanningErrorCode,
@@ -232,6 +232,20 @@ export function useUserNoteComposer({
     discardPendingDraftInput();
     blurDraftFocus();
   }, [blurDraftFocus, discardPendingDraftInput]);
+
+  // A draft can leave review state without its editor ever reporting a blur: a reload that
+  // really edited the file discards it, and an unmounted editor reports nothing. Whatever
+  // removed the open draft, the keyboard goes back to the review as Escape would leave it.
+  const presentDraftIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const previousDraftId = presentDraftIdRef.current;
+    presentDraftIdRef.current = draftNote?.id ?? null;
+    if (previousDraftId === null || draftNote !== null) return;
+    // A draft already opening in its place keeps its held input and its claim on the keyboard.
+    const mounting = mountingDraftRef.current;
+    if (mounting && mounting.id !== previousDraftId) return;
+    blurDraftNote();
+  }, [blurDraftNote, draftNote]);
 
   /** Save the current draft, publish it once, and return to review navigation. */
   const saveDraftNote = useCallback(
