@@ -528,12 +528,18 @@ export function formatReviewOutput(review: SessionReview) {
   ].join("\n");
 }
 
+/**
+ * Describe where a navigation landed. A result without a selected hunk landed on a hunkless
+ * file, which has no hunk number to print; a comment the session did not show there (agent
+ * notes hidden) is reported as not revealed rather than implied by the focus.
+ */
 export function formatNavigationOutput(
   selector: SessionSelectorInput,
   result: NavigatedSelectionResult,
+  request: Pick<SessionNavigateCommandInput, "commentId"> = {},
 ) {
+  const where = result.selectedHunk ? `hunk ${result.hunkIndex + 1}` : "(no diff hunks)";
   if (result.revealed === "note") {
-    const where = result.selectedHunk ? `hunk ${result.hunkIndex + 1}` : "(no diff hunks)";
     return `Revealed the note in ${formatSessionPath(result.filePath)} ${where} of ${formatSessionSelector(selector)}.\n`;
   }
 
@@ -541,7 +547,9 @@ export function formatNavigationOutput(
     return `Revealed ${formatSessionPath(result.filePath)}:${result.line} (${result.side}) in hunk ${result.hunkIndex + 1} of ${formatSessionSelector(selector)}.\n`;
   }
 
-  return `Focused ${formatSessionPath(result.filePath)} hunk ${result.hunkIndex + 1} in ${formatSessionSelector(selector)}.\n`;
+  const unrevealed =
+    request.commentId !== undefined && !result.selectedHunk ? " The note was not revealed." : "";
+  return `Focused ${formatSessionPath(result.filePath)} ${where} in ${formatSessionSelector(selector)}.${unrevealed}\n`;
 }
 
 export function formatReloadOutput(selector: SessionSelectorInput, result: ReloadedSessionResult) {

@@ -577,6 +577,7 @@ describe("Hunk session CLI formatters", () => {
         fileId: "file-1",
         filePath: "src/app.ts",
         hunkIndex: 1,
+        selectedHunk: { index: 1 },
       }),
     ).toBe("Focused src/app.ts hunk 2 in session session-1.\n");
     // A note on a hunkless file names no hunk, since the file has none.
@@ -588,6 +589,14 @@ describe("Hunk session CLI formatters", () => {
         revealed: "note",
       }),
     ).toBe("Revealed the note in bin/run.sh (no diff hunks) of session session-1.\n");
+    // A hidden note on a hunkless file leaves only the file focused: no hunk number, no reveal.
+    expect(
+      formatNavigationOutput(
+        selector,
+        { fileId: "file-1", filePath: "bin/run.sh", hunkIndex: 0 },
+        { commentId: "comment-1" },
+      ),
+    ).toBe("Focused bin/run.sh (no diff hunks) in session session-1. The note was not revealed.\n");
 
     expect(
       formatReloadOutput(selector, {
@@ -737,6 +746,7 @@ describe("Hunk session CLI formatters", () => {
         fileId: "file-1",
         filePath: "src/app.ts",
         hunkIndex: 1,
+        selectedHunk: { index: 1 },
         revealed: "line",
         side: "new",
         line: 42,
@@ -748,6 +758,7 @@ describe("Hunk session CLI formatters", () => {
         fileId: "file-1",
         filePath: "src/app.ts",
         hunkIndex: 1,
+        selectedHunk: { index: 1 },
         revealed: "hunk",
         side: "new",
         line: 42,
