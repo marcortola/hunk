@@ -7,8 +7,8 @@
  * render, and forty small files so the sidebar and stream scroll. An agent-context sidecar
  * lists the files in the order the tests read them, which is the review's order (sidecar order
  * is intentional review order). `writeRichReviewGeneration` changes one file so a reload has
- * something to show. The many-file review stages `count` one-line edits across nested
- * directories, for windowing.
+ * something to show, and `writeRichReviewModeOnlyMain` leaves that file a mode-only change. The
+ * many-file review stages `count` one-line edits across nested directories, for windowing.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -163,6 +163,16 @@ export function writeRichReviewRepo(
 export function writeRichReviewGeneration(repo: string, generation: number) {
   writeTestFile(repo, "src/app/main.ts", `${mainSource(generation)}\n`);
   git(repo, "add", "-A");
+}
+
+/**
+ * Stage the rich review's first file back at its base content with only its exec bit set, so a
+ * reload leaves it a mode-only change without hunks.
+ */
+export function writeRichReviewModeOnlyMain(repo: string) {
+  writeTestFile(repo, "src/app/main.ts", `${MAIN_BEFORE}\n`);
+  git(repo, "add", "-A");
+  git(repo, "update-index", "--chmod=+x", "src/app/main.ts");
 }
 
 /** The path of one file of the many-file review. */

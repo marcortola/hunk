@@ -89,8 +89,11 @@ export interface TestWebReview {
   repo?: string;
   /** Run one `hunk` command against this test's daemon, with optional stdin; resolves stdout. */
   hunk(args: readonly string[], input?: string): Promise<string>;
-  /** Stage the rich review's next generation and reload the session, as an agent would. */
-  reload(): Promise<void>;
+  /**
+   * Stage the rich review's next generation, or the change `stage` makes to its repository, and
+   * reload the session, as an agent would.
+   */
+  reload(stage?: (repo: string) => void): Promise<void>;
   /** Read one review API route as JSON, presenting the capability as the page does. */
   readApi(kind: "publication" | "state"): Promise<Record<string, unknown>>;
   /** Send one review action through the review link, as a browser actor (the only kind it accepts). */
@@ -286,10 +289,14 @@ export async function startTestWebReview(
           },
         );
       },
-      async reload() {
+      async reload(stage) {
         if (!repo) throw new Error("Only the git-backed scenarios reload.");
-        generation += 1;
-        writeRichReviewGeneration(repo, generation);
+        if (stage) {
+          stage(repo);
+        } else {
+          generation += 1;
+          writeRichReviewGeneration(repo, generation);
+        }
         await hunk(["session", "reload", route.sessionId, "--", ...reviewArgs]);
       },
       endSession: () => terminate(session),

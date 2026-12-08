@@ -17,6 +17,7 @@ import {
   type TestWebReview,
   type TestWebReviewOptions,
 } from "./webTestHarness";
+import { writeRichReviewModeOnlyMain } from "./fixtures/rich-review";
 
 let review: TestWebReview | undefined;
 let problems: string[] = [];
@@ -391,6 +392,28 @@ test("keeps notes and the reader's place across a reload", async ({ page }) => {
   await expect(noteCard(page, "Threshold raised from 5 to 10.")).toBeVisible({
     timeout: 15_000,
   });
+});
+
+test("selects a note whose hunk a reload took away", async ({ page }) => {
+  // The comment hangs in the first file's second hunk; a reload that leaves the file only its
+  // exec bit stacks it beneath the header, where a click still makes it the active note.
+  await openTestReview(page, { context: MAIN_CONTEXT });
+  await addTestComment("src/app/main.ts", 46, "Was in the second hunk");
+  await expect(noteCard(page, "Was in the second hunk")).toBeVisible({ timeout: 15_000 });
+  const generation = await page.locator(".review-app").getAttribute("data-generation");
+
+  await review!.reload(writeRichReviewModeOnlyMain);
+  await expect(page.locator(".review-app")).not.toHaveAttribute(
+    "data-generation",
+    generation ?? "",
+    { timeout: 30_000 },
+  );
+  const card = page
+    .locator('section[aria-label="src/app/main.ts"] .file-level-notes')
+    .locator(".note-card", { hasText: "Was in the second hunk" });
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await card.locator(".note-summary").click();
+  await expect(card).toHaveAttribute("data-active", "");
 });
 
 test("has no serious accessibility violations with notes showing", async ({ page }) => {
