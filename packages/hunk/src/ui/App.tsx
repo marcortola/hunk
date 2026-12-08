@@ -30,6 +30,7 @@ import { extractHunk } from "../core/patch/hunk";
 import { isVcsReviewInput } from "../core/vcs";
 import type { AppBootstrap } from "../core/bootstrap";
 import {
+  REVIEW_EMPTY_IGNORING_SPACE_CHANGES_MESSAGE,
   REVIEW_EMPTY_IGNORING_WHITESPACE_MESSAGE,
   REVIEW_EMPTY_MESSAGE,
   REVIEW_FILTER_NO_MATCH_MESSAGE,
@@ -178,17 +179,29 @@ function clamp(value: number, min: number, max: number) {
 }
 
 /**
- * Name the whitespace mode the VCS acknowledged by the Git flag it matches, for the menu-bar
- * title. A review with no acknowledgement shows whitespace, so it carries no indicator.
+ * Name the whitespace mode the VCS acknowledged, as the menu-bar title's suffix. A review with
+ * no acknowledgement shows whitespace, so it carries no indicator.
  */
 function whitespaceTitleSuffix(whitespace: AppBootstrap["whitespace"]) {
   switch (whitespace) {
     case "ignore-space-change":
-      return "  ws: -b";
+      return "  ignoring space changes";
     case "ignore-all-space":
-      return "  ws: -w";
+      return "  ignoring whitespace";
     case undefined:
       return "";
+  }
+}
+
+/** Word the no-files empty state, naming the whitespace mode the VCS acknowledged. */
+function whitespaceEmptyMessage(whitespace: AppBootstrap["whitespace"]) {
+  switch (whitespace) {
+    case "ignore-space-change":
+      return REVIEW_EMPTY_IGNORING_SPACE_CHANGES_MESSAGE;
+    case "ignore-all-space":
+      return REVIEW_EMPTY_IGNORING_WHITESPACE_MESSAGE;
+    case undefined:
+      return REVIEW_EMPTY_MESSAGE;
   }
 }
 
@@ -1703,8 +1716,13 @@ export function App({
     (sum, file) => sum + file.stats.deletions,
     0,
   );
-  const topTitle = `${bootstrap.changeset.title}  ${changedFileCount} ${changedFileLabel}  +${totalAdditions}  -${totalDeletions}${whitespaceTitleSuffix(bootstrap.whitespace)}`;
-  const responsiveMenuLayout = responsiveMenuSpecs(menuSpecs, terminal.width, topTitle);
+  const topTitle = `${bootstrap.changeset.title}  ${changedFileCount} ${changedFileLabel}  +${totalAdditions}  -${totalDeletions}`;
+  const topTitleSuffix = whitespaceTitleSuffix(bootstrap.whitespace);
+  const responsiveMenuLayout = responsiveMenuSpecs(
+    menuSpecs,
+    terminal.width,
+    `${topTitle}${topTitleSuffix}`,
+  );
   const activeMenuSpec = activeMenuId
     ? responsiveActiveMenuSpec(responsiveMenuLayout, activeMenuId)
     : undefined;
@@ -1839,6 +1857,7 @@ export function App({
           terminalWidth={terminal.width}
           theme={activeTheme}
           topTitle={topTitle}
+          titleSuffix={topTitleSuffix}
           onHoverMenu={(menuId) => {
             if (activeMenuId) {
               openMenu(menuId);
@@ -1904,9 +1923,7 @@ export function App({
             files={filteredFiles}
             emptyStateMessage={
               reviewFiles.length === 0
-                ? bootstrap.whitespace
-                  ? REVIEW_EMPTY_IGNORING_WHITESPACE_MESSAGE
-                  : REVIEW_EMPTY_MESSAGE
+                ? whitespaceEmptyMessage(bootstrap.whitespace)
                 : REVIEW_FILTER_NO_MATCH_MESSAGE
             }
             visibleHunkIndexesByFileId={review.visibleHunkIndexesByFileId}

@@ -5,6 +5,7 @@ import stringWidth from "string-width";
 import type { DiffFile } from "../../core/changeset/model";
 import {
   buildMenuSpecs,
+  fitMenuBarTitle,
   menuBarTitleWidth,
   menuBoxHeight,
   menuWidth,
@@ -266,6 +267,27 @@ describe("ui helpers", () => {
     expect(menusWidth + menuBarTitleWidth(withExtensions, 80)).toBeLessThanOrEqual(80 - 3);
     // A terminal narrower than the menus still never yields a negative width.
     expect(menuBarTitleWidth(withExtensions, 40)).toBe(0);
+  });
+
+  test("fitMenuBarTitle truncates the title before its suffix and never cuts the suffix", () => {
+    const title = "hunk-workstation working tree  1 file  +1  -1";
+    const suffix = "  ignoring whitespace";
+
+    expect(fitMenuBarTitle(title, suffix, 80)).toBe(`${title}${suffix}`);
+
+    const truncated = fitMenuBarTitle(title, suffix, 40);
+    expect(truncated.endsWith(suffix)).toBe(true);
+    expect(measureTextWidth(truncated)).toBe(40);
+    expect(truncated.startsWith("hunk-works")).toBe(true);
+
+    // With no room left for the title, the suffix still shows whole.
+    expect(fitMenuBarTitle(title, suffix, measureTextWidth(suffix))).toBe(suffix);
+    // A suffix wider than the cells is left out, never cut, and the title fits alone.
+    const narrow = fitMenuBarTitle(title, suffix, 12);
+    expect(narrow).not.toContain("ignoring");
+    expect(measureTextWidth(narrow)).toBe(12);
+    expect(fitMenuBarTitle(title, "", 12)).toBe(narrow);
+    expect(fitMenuBarTitle(title, suffix, 0)).toBe("");
   });
 
   test("escape aliases normalize across terminal input paths", () => {

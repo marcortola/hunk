@@ -214,12 +214,16 @@ describe("parseCli", () => {
       pathspecs: ["-w"],
     });
 
-    for (const args of [
-      ["diff", "-b", "-w"],
-      ["diff", "-bw"],
-      ["diff", "-w", "--whitespace", "show"],
-    ]) {
-      await expect(parseCli(["bun", "hunk", ...args])).rejects.toThrow("cannot be combined");
+    for (const [args, message] of [
+      [["diff", "-b", "-w"], "`-b` and `-w` cannot be combined."],
+      [["diff", "-wb"], "`-w` and `-b` cannot be combined."],
+      [["diff", "-w", "--whitespace", "show"], "`-w` and `--whitespace show` cannot be combined."],
+      [
+        ["show", "HEAD", "--whitespace=show", "-w", "-b", "-w"],
+        "`--whitespace=show`, `-w`, and `-b` cannot be combined.",
+      ],
+    ] as const) {
+      await expect(parseCli(["bun", "hunk", ...args])).rejects.toThrow(message);
     }
     await expect(parseCli(["bun", "hunk", "diff", "--whitespace", "tabs"])).rejects.toThrow(
       "show, ignore-space-change, or ignore-all-space",

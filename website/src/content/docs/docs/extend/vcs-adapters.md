@@ -176,7 +176,7 @@ extraFiles: [
 
 ## Whitespace
 
-`input.options.whitespace` names how whitespace changes should count: `"show"` (or absent) reviews every change, `"ignore-space-change"` ignores changes in the amount of whitespace like `git diff -b`, and `"ignore-all-space"` ignores whitespace entirely like `git diff -w`. Apply it in the VCS arguments, then set the result's `whitespace` to the mode actually applied: Hunk shows its ignoring-whitespace indicator only from that acknowledgement. A backend that cannot filter whitespace ignores the option and leaves `whitespace` unset, so the review never claims a filter it did not get.
+`input.options.whitespace` names how whitespace changes should count: `"show"` (or absent) reviews every change, `"ignore-space-change"` ignores changes in the amount of whitespace like `git diff -b`, and `"ignore-all-space"` ignores whitespace entirely like `git diff -w`. Apply it in the VCS arguments, then set the result's `whitespace` to the mode actually applied: Hunk shows its menu-bar indicator, `ignoring whitespace` or `ignoring space changes`, only from that acknowledgement. A backend that cannot filter whitespace ignores the option and leaves `whitespace` unset, so the review never claims a filter it did not get.
 
 ## Failures the user can fix
 

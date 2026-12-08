@@ -802,7 +802,7 @@ describe("App interactions", () => {
     try {
       await flush(setup);
       expect(setup.captureCharFrame()).toContain("repo working tree  2 files  +3  -2");
-      expect(setup.captureCharFrame()).not.toContain("ws: -");
+      expect(setup.captureCharFrame()).not.toContain("ignoring");
     } finally {
       await act(async () => {
         setup.renderer.destroy();
@@ -2886,20 +2886,54 @@ describe("App interactions", () => {
   });
 
   test("an acknowledged whitespace mode marks the menu bar and words the empty review", async () => {
+    for (const [whitespace, indicator, emptyMessage] of [
+      ["ignore-all-space", "ignoring whitespace", "No changes to review (ignoring whitespace)."],
+      [
+        "ignore-space-change",
+        "ignoring space changes",
+        "No changes to review (ignoring space changes).",
+      ],
+    ] as const) {
+      const bootstrap = createBootstrap();
+      bootstrap.changeset = { ...bootstrap.changeset, files: [] };
+      bootstrap.whitespace = whitespace;
+      const setup = await testRender(<AppHost bootstrap={bootstrap} />, {
+        width: 160,
+        height: 24,
+      });
+
+      try {
+        await flush(setup);
+        const frame = setup.captureCharFrame();
+        expect(frame).toContain(`repo working tree  0 files  +0  -0  ${indicator}`);
+        expect(frame).toContain(emptyMessage);
+        expect(bootstrap.changeset.title).toBe("repo working tree");
+      } finally {
+        await act(async () => {
+          setup.renderer.destroy();
+        });
+      }
+    }
+  });
+
+  test("a long menu-bar title truncates before the whitespace indicator", async () => {
     const bootstrap = createBootstrap();
-    bootstrap.changeset = { ...bootstrap.changeset, files: [] };
+    bootstrap.changeset = {
+      ...bootstrap.changeset,
+      title: "hunk-workstation-with-a-long-name working tree",
+    };
     bootstrap.whitespace = "ignore-all-space";
     const setup = await testRender(<AppHost bootstrap={bootstrap} />, {
-      width: 160,
+      width: 80,
       height: 24,
     });
 
     try {
       await flush(setup);
-      const frame = setup.captureCharFrame();
-      expect(frame).toContain("repo working tree  0 files  +0  -0  ws: -w");
-      expect(frame).toContain("No changes to review (ignoring whitespace).");
-      expect(bootstrap.changeset.title).toBe("repo working tree");
+      const menuRow = setup.captureCharFrame().split("\n")[0]!;
+      expect(menuRow.trimEnd().endsWith("ignoring whitespace")).toBe(true);
+      expect(menuRow).toContain("hunk-workstation");
+      expect(menuRow).not.toContain("+3  -2");
     } finally {
       await act(async () => {
         setup.renderer.destroy();

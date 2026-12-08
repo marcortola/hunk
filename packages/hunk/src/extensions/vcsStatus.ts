@@ -4,6 +4,7 @@ import type {
   ExtensionVcsStatusSnapshot,
   ExtensionVcsStatusWorktree,
 } from "../extension-api/types";
+import { WHITESPACE_MODE_VALUES } from "../core/run/commandInputs";
 import { toUserFacingError } from "../core/run/errors";
 import { utf8ByteLength } from "../core/review/validation";
 
@@ -307,7 +308,7 @@ export function toInternalVcsStatus(value: unknown): ExtensionVcsStatusCapabilit
               options: z.object({
                 excludeUntracked: z.boolean().optional(),
                 colorMoved: z.boolean().optional(),
-                whitespace: z.enum(["show", "ignore-space-change", "ignore-all-space"]).optional(),
+                whitespace: z.enum(WHITESPACE_MODE_VALUES).optional(),
               }),
             }),
           })

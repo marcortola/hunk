@@ -749,6 +749,7 @@ optional, and each optional field buys one thing. API version 24 adds `review`:
 | `readFileBytes`  | exact file bytes, binary files included, for byte-based file views |
 | `sourceCacheKey` | stable source-snapshot identity for highlight reuse across reloads |
 | `extraFiles`     | files reviewed outside the patch, including skipped placeholders   |
+| `whitespace`     | the whitespace mode applied, which turns on Hunk's indicator       |
 
 Use the same `ExtensionReviewDescriptor` accepted by delegated CLI reviews. Return a `commit`
 descriptor when the operation resolves one reviewed commit, or a `comparison` descriptor when both
@@ -764,7 +765,7 @@ reload so moving refs do not retain stale information.
 `untrackedPaths` is the shorthand: list the repo-root-relative paths your VCS
 reports as unknown and Hunk synthesizes the added-file diffs for you, skipping
 binaries and files too large to render. Honor `input.options.excludeUntracked`
-when you do, so `--exclude-untracked` still means what it says. The other two
+when you do, so `--exclude-untracked` still means what it says. The others
 are covered below.
 
 #### Detection order
@@ -976,10 +977,10 @@ special case. A backend with no notion of moved lines can ignore the option.
 absent) reviews every change, `"ignore-space-change"` ignores changes in the amount
 of whitespace like `git diff -b`, and `"ignore-all-space"` ignores whitespace
 entirely like `git diff -w`. Apply it in the VCS arguments, then set the result's
-`whitespace` to the mode actually applied: Hunk shows its ignoring-whitespace
-indicator only from that acknowledgement. A backend that cannot filter whitespace
-ignores the option and leaves `whitespace` unset, so the review never claims a
-filter it did not get.
+`whitespace` to the mode actually applied: Hunk shows its menu-bar indicator,
+`ignoring whitespace` or `ignoring space changes`, only from that acknowledgement.
+A backend that cannot filter whitespace ignores the option and leaves `whitespace`
+unset, so the review never claims a filter it did not get.
 
 #### Failures the user can fix
 

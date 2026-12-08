@@ -289,7 +289,7 @@ Hide untracked files from working-tree reviews.
 
 #### `whitespace`
 
-Choose how whitespace changes count in Git reviews. `ignore-space-change` ignores changes in the amount of whitespace, like `git diff -b`; `ignore-all-space` ignores whitespace entirely, like `git diff -w`, so files whose only change is whitespace leave the review. Other backends ignore it.
+Choose how whitespace changes count in Git reviews. `ignore-space-change` ignores changes in the amount of whitespace, like `git diff -b`; `ignore-all-space` ignores whitespace entirely, like `git diff -w`, so files whose only change is whitespace leave the review. The menu bar reads `ignoring space changes` or `ignoring whitespace` while a mode applies. Other backends ignore it.
 
 - **Type:** string
 - **Accepted:** `show`, `ignore-space-change`, or `ignore-all-space`

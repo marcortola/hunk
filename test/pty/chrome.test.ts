@@ -444,4 +444,27 @@ describe("PTY chrome", () => {
       session.close();
     }
   });
+
+  test("an 80-column menu bar truncates the title and keeps the whitespace indicator whole", async () => {
+    const fixture = harness.createTwoFileRepoFixture();
+    const session = await harness.launchHunk({
+      args: ["diff", "-w"],
+      cwd: fixture.dir,
+      cols: 80,
+      rows: 20,
+    });
+
+    try {
+      const frame = await session.waitForText(/ignoring whitespace/, { timeout: 15_000 });
+      const menuRow = frame.split("\n")[lineIndexOf(frame, "ignoring whitespace")]!;
+
+      // The temporary repository's long name overflows the title cells at 80 columns.
+      expect(menuRow).toContain("File");
+      expect(menuRow).toContain("hunk-tuistory-repo-");
+      expect(menuRow).not.toContain("working tree");
+      expect(menuRow.trimEnd().endsWith("ignoring whitespace")).toBe(true);
+    } finally {
+      session.close();
+    }
+  });
 });

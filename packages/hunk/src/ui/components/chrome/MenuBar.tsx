@@ -1,14 +1,24 @@
 import type { AppTheme } from "../../themes";
 import { fitText } from "../../lib/text";
-import { menuBarTitleWidth, responsiveMenuSpecs, type MenuId, type MenuSpec } from "./menu";
+import {
+  fitMenuBarTitle,
+  menuBarTitleWidth,
+  responsiveMenuSpecs,
+  type MenuId,
+  type MenuSpec,
+} from "./menu";
 
-/** Render the top menu bar and the current changeset title. */
+/**
+ * Render the top menu bar and the current changeset title. A title suffix, such as the
+ * whitespace indicator, keeps its cells while the title truncates.
+ */
 export function MenuBar({
   activeMenuId,
   menuSpecs,
   terminalWidth,
   theme,
   topTitle,
+  titleSuffix = "",
   onHoverMenu,
   onToggleMenu,
 }: {
@@ -17,10 +27,11 @@ export function MenuBar({
   terminalWidth: number;
   theme: AppTheme;
   topTitle: string;
+  titleSuffix?: string;
   onHoverMenu: (menuId: MenuId) => void;
   onToggleMenu: (menuId: MenuId) => void;
 }) {
-  const responsive = responsiveMenuSpecs(menuSpecs, terminalWidth, topTitle);
+  const responsive = responsiveMenuSpecs(menuSpecs, terminalWidth, `${topTitle}${titleSuffix}`);
   const visibleMenuSpecs = responsive.visible;
   const hiddenMenuIds = new Set(responsive.hidden.map((menu) => menu.id));
   const activeHiddenIndex = responsive.hidden.findIndex((menu) => menu.id === activeMenuId);
@@ -38,7 +49,11 @@ export function MenuBar({
           ...visibleMenuSpecs,
           { id: "help" as const, left: responsive.overflowLeft, width: 3, label: "…" },
         ];
-  const title = visibleMenuSpecs.length === 0 ? "F10 menu" : topTitle;
+  const titleWidth = menuBarTitleWidth(titleSpecs, terminalWidth);
+  const titleText =
+    visibleMenuSpecs.length === 0
+      ? fitText("F10 menu", titleWidth)
+      : fitMenuBarTitle(topTitle, titleSuffix, titleWidth);
   return (
     // The outer row paints the app background so the bar keeps the same
     // one-column gutter the body panes have; only the inner band is chrome.
@@ -100,9 +115,7 @@ export function MenuBar({
         ) : null}
 
         <box style={{ flexGrow: 1, height: 1, alignItems: "center", justifyContent: "flex-end" }}>
-          <text
-            fg={theme.muted}
-          >{` ${fitText(title, menuBarTitleWidth(titleSpecs, terminalWidth))}`}</text>
+          <text fg={theme.muted}>{` ${titleText}`}</text>
         </box>
       </box>
     </box>

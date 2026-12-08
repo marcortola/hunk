@@ -680,22 +680,66 @@ function resolveWatchFlag(argv: string[]) {
   return resolveBooleanFlag(argv, "--watch", "--no-watch");
 }
 
+/** The whitespace mode each short whitespace flag stands for. */
+const WHITESPACE_SHORT_FLAG_MODES: Record<string, ExtensionVcsWhitespaceMode> = {
+  b: "ignore-space-change",
+  w: "ignore-all-space",
+};
+
+/**
+ * Spell each whitespace mode by the first flag that requested it in raw argv, in argv order,
+ * so a conflict names the flags as the user typed them. A `-bw` cluster names `-b` and `-w`.
+ */
+function typedWhitespaceFlags(argv: string[]) {
+  const reviewArgs = argv.slice(2, argv.includes("--") ? argv.indexOf("--") : argv.length);
+  const typed = new Map<ExtensionVcsWhitespaceMode, string>();
+  const record = (mode: string | undefined, spelling: string) => {
+    if (mode !== undefined && isWhitespaceMode(mode) && !typed.has(mode)) typed.set(mode, spelling);
+  };
+
+  for (const [index, arg] of reviewArgs.entries()) {
+    if (arg === "--whitespace") {
+      record(reviewArgs[index + 1], `--whitespace ${reviewArgs[index + 1]}`);
+    } else if (arg.startsWith("--whitespace=")) {
+      record(arg.slice("--whitespace=".length), arg);
+    } else if (/^-[^-]/.test(arg)) {
+      for (const flag of arg.slice(1)) {
+        const mode = WHITESPACE_SHORT_FLAG_MODES[flag];
+        if (mode === undefined) break;
+        record(mode, `-${flag}`);
+      }
+    }
+  }
+
+  return typed;
+}
+
 /**
  * Resolve `--whitespace`, `-b` and `-w` into one mode, refusing two different modes rather
  * than letting the last one win. Repeating the same mode is harmless.
  */
-function resolveWhitespaceFlag(options: {
-  whitespace?: ExtensionVcsWhitespaceMode[];
-  b?: boolean;
-  w?: boolean;
-}): ExtensionVcsWhitespaceMode | undefined {
+function resolveWhitespaceFlag(
+  options: {
+    whitespace?: ExtensionVcsWhitespaceMode[];
+    b?: boolean;
+    w?: boolean;
+  },
+  argv: string[],
+): ExtensionVcsWhitespaceMode | undefined {
   const modes = new Set<ExtensionVcsWhitespaceMode>(options.whitespace);
   if (options.b) modes.add("ignore-space-change");
   if (options.w) modes.add("ignore-all-space");
 
   if (modes.size > 1) {
+    // Commander's parsed values decide the conflict; raw argv only orders and spells it, and a
+    // mode argv does not show falls back to its `--whitespace` spelling.
+    const typed = typedWhitespaceFlags(argv);
+    const flags = [...typed].filter(([mode]) => modes.has(mode)).map(([, spelling]) => spelling);
+    for (const mode of modes) {
+      if (!typed.has(mode)) flags.push(`--whitespace ${mode}`);
+    }
     throw new HunkUserError(
-      `Whitespace modes ${[...modes].map((mode) => `\`${mode}\``).join(" and ")} cannot be combined.`,
+      `${new Intl.ListFormat("en", { type: "conjunction" }).format(flags.map((flag) => `\`${flag}\``))} cannot be combined.`,
       ["Pass one of `--whitespace <mode>`, `-b` (ignore-space-change) or `-w` (ignore-all-space)."],
     );
   }
@@ -777,7 +821,7 @@ function buildCommonOptions(
     sidebar: resolveBooleanFlag(argv, "--sidebar", "--no-sidebar"),
     agentNotes: resolveBooleanFlag(argv, "--agent-notes", "--no-agent-notes"),
     transparentBackground: resolveBooleanFlag(argv, "--transparent-bg", "--no-transparent-bg"),
-    whitespace: resolveWhitespaceFlag(options),
+    whitespace: resolveWhitespaceFlag(options, argv),
     // Read straight from argv so the absence of the flag stays undefined rather than
     // becoming Commander's implicit `true` default for a negatable option.
     extensions: resolveBooleanFlag(argv, "--extensions", "--no-extensions"),

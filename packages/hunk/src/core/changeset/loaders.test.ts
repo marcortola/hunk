@@ -248,6 +248,28 @@ describe("loadAppBootstrap", () => {
     expect(bootstrap.reloadContext.vcsCatalog?.adapters).toEqual([adapter]);
   });
 
+  test("leaves the whitespace mode unacknowledged when an adapter does not report applying it", async () => {
+    const dir = createTempDir("hunk-adapter-whitespace-noack-");
+    const adapter: VcsAdapter = {
+      id: "demo",
+      name: "Demo VCS",
+      detect: () => null,
+      operations: {
+        "working-tree-diff": {
+          load: async () => ({ repoRoot: dir, sourceLabel: dir, title: "demo", patchText: "" }),
+        },
+      },
+    };
+
+    // The indicator follows the adapter's acknowledgement, never the requested option.
+    const bootstrap = await loadAppBootstrap(
+      { kind: "vcs", staged: false, options: { vcs: "demo", whitespace: "ignore-all-space" } },
+      { cwd: dir, vcsCatalog: createVcsCatalog([adapter], "demo", []) },
+    );
+
+    expect(bootstrap.whitespace).toBeUndefined();
+  });
+
   test("carries provider review metadata into direct CLI review bootstraps", async () => {
     const dir = createTempDir("hunk-adapter-review-info-");
     const adapter: VcsAdapter = {
