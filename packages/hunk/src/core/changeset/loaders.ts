@@ -267,6 +267,7 @@ async function loadVcsChangeset(
     } satisfies Changeset,
     repoRoot: result.repoRoot,
     review: result.review,
+    whitespace: result.whitespace,
   };
 }
 
@@ -326,6 +327,7 @@ export async function loadAppBootstrap(
   let changeset: Changeset;
   let repoRoot: string | undefined;
   let review: AppBootstrap["review"];
+  let whitespace: AppBootstrap["whitespace"];
 
   switch (input.kind) {
     case "vcs":
@@ -339,6 +341,7 @@ export async function loadAppBootstrap(
         changeset = result.changeset;
         repoRoot = result.repoRoot;
         review = result.review;
+        whitespace = result.whitespace;
       }
       break;
     case "diff":
@@ -364,6 +367,7 @@ export async function loadAppBootstrap(
     changeset,
     review,
     ...(review ? { reviewSource: "provider" as const } : {}),
+    ...(whitespace ? { whitespace } : {}),
     initialMode: input.options.mode ?? "auto",
     initialTheme: input.options.theme,
     customThemes,

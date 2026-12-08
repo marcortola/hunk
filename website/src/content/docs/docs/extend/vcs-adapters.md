@@ -46,8 +46,9 @@ A `load` result is patch text plus how to label it. Everything else on it is opt
 | `readFileSource` | exact whole-file contents, for context expansion and highlighting |
 | `readFileBytes`  | exact file bytes, binary files included, for byte-based previews  |
 | `extraFiles`     | files reviewed outside the patch, including skipped placeholders  |
+| `whitespace`     | the whitespace mode applied, which turns on Hunk's indicator      |
 
-`untrackedPaths` is the shorthand: list the repo-root-relative paths your VCS reports as unknown and Hunk synthesizes the added-file diffs for you, skipping binaries and files too large to render. Honor `input.options.excludeUntracked` when you do, so `--exclude-untracked` still means what it says. The other two are covered below.
+`untrackedPaths` is the shorthand: list the repo-root-relative paths your VCS reports as unknown and Hunk synthesizes the added-file diffs for you, skipping binaries and files too large to render. Honor `input.options.excludeUntracked` when you do, so `--exclude-untracked` still means what it says. The others are covered below.
 
 ## Detection order
 
@@ -172,6 +173,10 @@ extraFiles: [
 ## Moved lines
 
 `input.options.colorMoved` is true when the user asked for move detection. Hunk reads move classes back out of the patch itself, so emit ANSI-colored diff text painting moved additions cyan and moved deletions magenta — what `git diff --color-moved` produces — and those lines render as moved. This is ordinary post-processing over whatever patch text an adapter returns, not a Git special case. A backend with no notion of moved lines can ignore the option.
+
+## Whitespace
+
+`input.options.whitespace` names how whitespace changes should count: `"show"` (or absent) reviews every change, `"ignore-space-change"` ignores changes in the amount of whitespace like `git diff -b`, and `"ignore-all-space"` ignores whitespace entirely like `git diff -w`. Apply it in the VCS arguments, then set the result's `whitespace` to the mode actually applied: Hunk shows its ignoring-whitespace indicator only from that acknowledgement. A backend that cannot filter whitespace ignores the option and leaves `whitespace` unset, so the review never claims a filter it did not get.
 
 ## Failures the user can fix
 

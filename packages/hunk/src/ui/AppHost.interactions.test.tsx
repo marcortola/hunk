@@ -802,6 +802,7 @@ describe("App interactions", () => {
     try {
       await flush(setup);
       expect(setup.captureCharFrame()).toContain("repo working tree  2 files  +3  -2");
+      expect(setup.captureCharFrame()).not.toContain("ws: -");
     } finally {
       await act(async () => {
         setup.renderer.destroy();
@@ -2877,6 +2878,28 @@ describe("App interactions", () => {
       await flush(setup);
       frame = setup.captureCharFrame();
       expect(frame).toContain("line01 = 1001");
+    } finally {
+      await act(async () => {
+        setup.renderer.destroy();
+      });
+    }
+  });
+
+  test("an acknowledged whitespace mode marks the menu bar and words the empty review", async () => {
+    const bootstrap = createBootstrap();
+    bootstrap.changeset = { ...bootstrap.changeset, files: [] };
+    bootstrap.whitespace = "ignore-all-space";
+    const setup = await testRender(<AppHost bootstrap={bootstrap} />, {
+      width: 160,
+      height: 24,
+    });
+
+    try {
+      await flush(setup);
+      const frame = setup.captureCharFrame();
+      expect(frame).toContain("repo working tree  0 files  +0  -0  ws: -w");
+      expect(frame).toContain("No changes to review (ignoring whitespace).");
+      expect(bootstrap.changeset.title).toBe("repo working tree");
     } finally {
       await act(async () => {
         setup.renderer.destroy();

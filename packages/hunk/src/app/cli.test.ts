@@ -9,6 +9,7 @@ import {
   parseCli,
   WATCH_OPTION,
 } from "./cli";
+import { HunkUserError } from "../core/run/errors";
 import { readBundledSkillDocument } from "../core/run/paths";
 import { resolveCliVersion } from "../core/run/version";
 
@@ -194,6 +195,45 @@ describe("parseCli", () => {
     await expect(parseCli(["bun", "hunk", "diff", "--cursor-line", "sparkles"])).rejects.toThrow(
       "Invalid cursor line style: sparkles",
     );
+  });
+
+  test("parses the whitespace flags on VCS review commands only and refuses conflicts", async () => {
+    for (const [args, whitespace] of [
+      [["diff", "-w"], "ignore-all-space"],
+      [["diff", "-b"], "ignore-space-change"],
+      [["diff", "--whitespace", "show"], "show"],
+      [["diff", "-w", "--whitespace", "ignore-all-space"], "ignore-all-space"],
+      [["show", "HEAD", "-w"], "ignore-all-space"],
+      [["stash", "show", "-b"], "ignore-space-change"],
+    ] as const) {
+      expect(await parseCli(["bun", "hunk", ...args])).toMatchObject({ options: { whitespace } });
+    }
+
+    expect(await parseCli(["bun", "hunk", "diff", "--", "-w"])).toMatchObject({
+      options: { whitespace: undefined },
+      pathspecs: ["-w"],
+    });
+
+    for (const args of [
+      ["diff", "-b", "-w"],
+      ["diff", "-bw"],
+      ["diff", "-w", "--whitespace", "show"],
+    ]) {
+      await expect(parseCli(["bun", "hunk", ...args])).rejects.toThrow("cannot be combined");
+    }
+    await expect(parseCli(["bun", "hunk", "diff", "--whitespace", "tabs"])).rejects.toThrow(
+      "show, ignore-space-change, or ignore-all-space",
+    );
+    await expect(parseCli(["bun", "hunk", "diff", "--files", "a", "b", "-w"])).rejects.toThrow(
+      HunkUserError,
+    );
+    for (const args of [
+      ["patch", "-w"],
+      ["pager", "-w"],
+      ["difftool", "a", "b", "-b"],
+    ]) {
+      await expect(parseCli(["bun", "hunk", ...args])).rejects.toThrow("unknown option");
+    }
   });
 
   test("accepts --experimental before the review command", async () => {
@@ -817,6 +857,7 @@ describe("parseCli", () => {
       "--",
       "show",
       "HEAD~1",
+      "-w",
       "--",
       "README.md",
     ]);
@@ -829,6 +870,7 @@ describe("parseCli", () => {
         kind: "show",
         ref: "HEAD~1",
         pathspecs: ["README.md"],
+        options: { whitespace: "ignore-all-space" },
       },
       output: "json",
     });

@@ -307,6 +307,7 @@ export function toInternalVcsStatus(value: unknown): ExtensionVcsStatusCapabilit
               options: z.object({
                 excludeUntracked: z.boolean().optional(),
                 colorMoved: z.boolean().optional(),
+                whitespace: z.enum(["show", "ignore-space-change", "ignore-all-space"]).optional(),
               }),
             }),
           })

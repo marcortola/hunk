@@ -274,6 +274,21 @@ describe("published review metadata", () => {
   });
 });
 
+describe("published whitespace acknowledgement", () => {
+  test("keeps an ignore mode, drops show and absence, and refuses an unknown mode", () => {
+    for (const whitespace of ["ignore-space-change", "ignore-all-space"] as const) {
+      expect(toInternalVcsPatchResult(baseResult({ whitespace })).whitespace).toBe(whitespace);
+    }
+    expect(toInternalVcsPatchResult(baseResult({ whitespace: "show" })).whitespace).toBeUndefined();
+    expect(toInternalVcsPatchResult(baseResult()).whitespace).toBeUndefined();
+    expect(() =>
+      toInternalVcsPatchResult(
+        baseResult({ whitespace: "tabs" as unknown as ExtensionVcsPatchResult["whitespace"] }),
+      ),
+    ).toThrow("VCS patch result whitespace must be");
+  });
+});
+
 describe("published extra files", () => {
   test("build a diff file from a one-file patch, labeled with the declared path", async () => {
     const result = toInternalVcsPatchResult(

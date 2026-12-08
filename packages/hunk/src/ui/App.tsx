@@ -29,7 +29,11 @@ import { DEFAULT_TAB_WIDTH } from "../core/run/tabWidth";
 import { extractHunk } from "../core/patch/hunk";
 import { isVcsReviewInput } from "../core/vcs";
 import type { AppBootstrap } from "../core/bootstrap";
-import { REVIEW_EMPTY_MESSAGE, REVIEW_FILTER_NO_MATCH_MESSAGE } from "../core/review/emptyState";
+import {
+  REVIEW_EMPTY_IGNORING_WHITESPACE_MESSAGE,
+  REVIEW_EMPTY_MESSAGE,
+  REVIEW_FILTER_NO_MATCH_MESSAGE,
+} from "../core/review/emptyState";
 import {
   selectActiveEditableReviewNoteId,
   selectActiveRemovableReviewNote,
@@ -171,6 +175,21 @@ const LazyThemeSelectorDialog = lazy(async () => ({
 /** Clamp a value into an inclusive range. */
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * Name the whitespace mode the VCS acknowledged by the Git flag it matches, for the menu-bar
+ * title. A review with no acknowledgement shows whitespace, so it carries no indicator.
+ */
+function whitespaceTitleSuffix(whitespace: AppBootstrap["whitespace"]) {
+  switch (whitespace) {
+    case "ignore-space-change":
+      return "  ws: -b";
+    case "ignore-all-space":
+      return "  ws: -w";
+    case undefined:
+      return "";
+  }
 }
 
 /** Orchestrate global app state, layout, navigation, and pane coordination. */
@@ -1684,7 +1703,7 @@ export function App({
     (sum, file) => sum + file.stats.deletions,
     0,
   );
-  const topTitle = `${bootstrap.changeset.title}  ${changedFileCount} ${changedFileLabel}  +${totalAdditions}  -${totalDeletions}`;
+  const topTitle = `${bootstrap.changeset.title}  ${changedFileCount} ${changedFileLabel}  +${totalAdditions}  -${totalDeletions}${whitespaceTitleSuffix(bootstrap.whitespace)}`;
   const responsiveMenuLayout = responsiveMenuSpecs(menuSpecs, terminal.width, topTitle);
   const activeMenuSpec = activeMenuId
     ? responsiveActiveMenuSpec(responsiveMenuLayout, activeMenuId)
@@ -1884,7 +1903,11 @@ export function App({
             fileViews={fileViewLayouts}
             files={filteredFiles}
             emptyStateMessage={
-              reviewFiles.length === 0 ? REVIEW_EMPTY_MESSAGE : REVIEW_FILTER_NO_MATCH_MESSAGE
+              reviewFiles.length === 0
+                ? bootstrap.whitespace
+                  ? REVIEW_EMPTY_IGNORING_WHITESPACE_MESSAGE
+                  : REVIEW_EMPTY_MESSAGE
+                : REVIEW_FILTER_NO_MATCH_MESSAGE
             }
             visibleHunkIndexesByFileId={review.visibleHunkIndexesByFileId}
             semanticFileIdentities={semanticFileIdentities}

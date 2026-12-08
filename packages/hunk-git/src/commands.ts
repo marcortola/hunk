@@ -5,6 +5,7 @@ import {
   type ExtensionVcsDiffInput,
   type ExtensionVcsShowInput,
   type ExtensionVcsStashShowInput,
+  type ExtensionVcsWhitespaceMode,
 } from "hunkdiff/extension";
 import { LARGE_DIFF_FILE_MAX_BYTES, LARGE_DIFF_FILE_MAX_LINES } from "@hunk/vcs/large-file";
 import { normalizePathForOS } from "@hunk/vcs/path";
@@ -146,6 +147,18 @@ function gitPatchColorArgs(colorMoved: GitColorMovedOptions | null) {
   ];
 }
 
+/** Return Git's own whitespace flag for one review mode; `show` adds none. */
+function gitWhitespaceArgs(whitespace: ExtensionVcsWhitespaceMode) {
+  switch (whitespace) {
+    case "ignore-space-change":
+      return ["-b"];
+    case "ignore-all-space":
+      return ["-w"];
+    case "show":
+      return [];
+  }
+}
+
 /** Add deterministic moved-line colors so the parser can classify Git's ANSI output reliably. */
 function withGitMovedLineColorConfig(args: string[], colorMoved: GitColorMovedOptions | null) {
   if (!colorMoved) {
@@ -160,8 +173,15 @@ export function buildGitDiffArgs(
   input: ExtensionVcsDiffInput,
   excludedPathspecs: string[] = [],
   colorMoved: GitColorMovedOptions | null = null,
+  whitespace: ExtensionVcsWhitespaceMode = "show",
 ) {
-  const args = ["diff", "--no-ext-diff", "--find-renames", ...gitPatchColorArgs(colorMoved)];
+  const args = [
+    "diff",
+    "--no-ext-diff",
+    "--find-renames",
+    ...gitWhitespaceArgs(whitespace),
+    ...gitPatchColorArgs(colorMoved),
+  ];
 
   if (input.staged) {
     args.push("--staged");
@@ -185,9 +205,25 @@ export function buildGitDiffArgs(
   return withNormalizedDiffPrefixes(withGitMovedLineColorConfig(args, colorMoved));
 }
 
-/** Build the cheap tracked-file stats query used to skip huge file diffs before patch output. */
-export function buildGitDiffNumstatArgs(input: ExtensionVcsDiffInput) {
-  const args = ["diff", "--no-ext-diff", "--find-renames", "--no-color", "--numstat", "-z"];
+/**
+ * Build the cheap tracked-file stats query used to skip huge file diffs before patch output.
+ *
+ * It takes the patch's whitespace mode so a file counts the lines its filtered patch would
+ * render: a reindent that `-w` hides never makes a file too large to review.
+ */
+export function buildGitDiffNumstatArgs(
+  input: ExtensionVcsDiffInput,
+  whitespace: ExtensionVcsWhitespaceMode = "show",
+) {
+  const args = [
+    "diff",
+    "--no-ext-diff",
+    "--find-renames",
+    ...gitWhitespaceArgs(whitespace),
+    "--no-color",
+    "--numstat",
+    "-z",
+  ];
 
   if (input.staged) {
     args.push("--staged");
@@ -268,12 +304,14 @@ export function buildGitIgnoredDirectoryArgs() {
 export function buildGitShowArgs(
   input: ExtensionVcsShowInput,
   colorMoved: GitColorMovedOptions | null = null,
+  whitespace: ExtensionVcsWhitespaceMode = "show",
 ) {
   const args = [
     "show",
     "--format=",
     "--no-ext-diff",
     "--find-renames",
+    ...gitWhitespaceArgs(whitespace),
     ...gitPatchColorArgs(colorMoved),
   ];
 
@@ -289,6 +327,7 @@ export function buildGitShowArgs(
 export function buildGitStashShowArgs(
   input: ExtensionVcsStashShowInput,
   colorMoved: GitColorMovedOptions | null = null,
+  whitespace: ExtensionVcsWhitespaceMode = "show",
 ) {
   const args = [
     "stash",
@@ -296,6 +335,7 @@ export function buildGitStashShowArgs(
     "-p",
     "--no-ext-diff",
     "--find-renames",
+    ...gitWhitespaceArgs(whitespace),
     ...gitPatchColorArgs(colorMoved),
   ];
 

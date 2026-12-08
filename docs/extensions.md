@@ -357,8 +357,9 @@ and retires the replaced instance at that explicit ownership boundary.
 
 ### `hunk.apiVersion`
 
-The API generation this Hunk speaks (currently `33`). Branch on it if you want
-one file to support several Hunk versions. Version 33 adds `readBytes` to file-view inputs and
+The API generation this Hunk speaks (currently `34`). Branch on it if you want
+one file to support several Hunk versions. Version 34 adds the optional `whitespace` review
+option and its acknowledgement on VCS patch results; version 33 adds `readBytes` to file-view inputs and
 optional `readFileBytes` to VCS patch results; version 32 adds `ctx.selection.layout`, the resolved
 split or unified layout; version 31 adds optional read-only workspace status,
 sibling inspection and status review planning; version 30 adds the opaque current review generation
@@ -968,6 +969,17 @@ text painting moved additions cyan and moved deletions magenta — what
 `git diff --color-moved` produces — and those lines render as moved. This is
 ordinary post-processing over whatever patch text an adapter returns, not a Git
 special case. A backend with no notion of moved lines can ignore the option.
+
+#### Whitespace
+
+`input.options.whitespace` names how whitespace changes should count: `"show"` (or
+absent) reviews every change, `"ignore-space-change"` ignores changes in the amount
+of whitespace like `git diff -b`, and `"ignore-all-space"` ignores whitespace
+entirely like `git diff -w`. Apply it in the VCS arguments, then set the result's
+`whitespace` to the mode actually applied: Hunk shows its ignoring-whitespace
+indicator only from that acknowledgement. A backend that cannot filter whitespace
+ignores the option and leaves `whitespace` unset, so the review never claims a
+filter it did not get.
 
 #### Failures the user can fix
 

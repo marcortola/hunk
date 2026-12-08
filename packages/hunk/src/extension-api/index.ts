@@ -200,6 +200,7 @@ export type {
   ExtensionVcsWatchPlan,
   ExtensionVcsWatchTarget,
   ExtensionVcsWatchTargetSource,
+  ExtensionVcsWhitespaceMode,
   ExtensionWorkspace,
   ExtensionWorkspaceWriteRequest,
   ExtensionWorkspaceWriteResult,

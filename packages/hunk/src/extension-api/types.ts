@@ -21,7 +21,7 @@
  * Extensions can branch on `hunk.apiVersion` so a newer Hunk can keep loading
  * older extensions without guessing at their expectations.
  */
-export const HUNK_EXTENSION_API_VERSION = 33;
+export const HUNK_EXTENSION_API_VERSION = 34;
 export type HunkExtensionApiVersion = typeof HUNK_EXTENSION_API_VERSION;
 
 export type ExtensionNotifyType = "info" | "warning" | "error";
@@ -747,7 +747,20 @@ export interface ExtensionVcsReviewOptions {
    * A backend with no notion of moved lines can ignore this.
    */
   colorMoved?: boolean;
+  /**
+   * How whitespace changes should count, named after git's long options.
+   *
+   * `"show"` (the default when absent) reviews every change. `"ignore-space-change"` ignores
+   * changes in the amount of whitespace (`git diff -b`), and `"ignore-all-space"` ignores
+   * whitespace entirely (`git diff -w`). Apply it in the VCS arguments, then report the mode
+   * actually applied in `ExtensionVcsPatchResult.whitespace`; a backend that cannot filter
+   * whitespace ignores the request and reports nothing. Added in extension API version 34.
+   */
+  whitespace?: ExtensionVcsWhitespaceMode;
 }
+
+/** How whitespace changes count in a review, using git's long option names. */
+export type ExtensionVcsWhitespaceMode = "show" | "ignore-space-change" | "ignore-all-space";
 
 /** The two revisions named by `hunk diff <from> <to>`, kept backend-neutral. */
 export interface ExtensionVcsRangeEndpoints {
@@ -1261,6 +1274,13 @@ export interface ExtensionVcsPatchResult {
    * content to read.
    */
   extraFiles?: ExtensionVcsExtraFile[];
+  /**
+   * The whitespace mode this result actually applied; absent means `"show"`.
+   *
+   * Report it only when the backend really filtered the diff, so Hunk claims to ignore
+   * whitespace only when it did. Added in extension API version 34.
+   */
+  whitespace?: ExtensionVcsWhitespaceMode;
 }
 
 /* -------------------------------------------------------------------------- */

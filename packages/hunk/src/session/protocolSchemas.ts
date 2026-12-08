@@ -87,6 +87,7 @@ const commonOptionsSchema = z.strictObject({
   promptSaveViewPreferences: z.boolean().optional(),
   transparentBackground: z.boolean().optional(),
   colorMoved: z.boolean().optional(),
+  whitespace: z.enum(["show", "ignore-space-change", "ignore-all-space"]).optional(),
   extensions: z.boolean().optional(),
   extensionPaths: z.array(z.string()).optional(),
   extensionSelectionOverrides: z

@@ -47,6 +47,7 @@ import {
   type ExtensionVcsFileSourceRequest,
   type ExtensionVcsShowInput,
   type ExtensionVcsWatchPlan,
+  type ExtensionVcsWhitespaceMode,
   type HunkExtensionAPI,
 } from "hunkdiff/extension";
 
@@ -95,6 +96,11 @@ export function describeGitDiffTitleRange(input: {
   return parsedRange
     ? `${shortenGitObjectId(parsedRange[1]!)}${parsedRange[2]}${shortenGitObjectId(parsedRange[3]!)}`
     : shortenGitObjectId(range);
+}
+
+/** Acknowledge an ignore mode Git applied; `show` filters nothing, so it stays unreported. */
+function acknowledgeGitWhitespace(whitespace: ExtensionVcsWhitespaceMode) {
+  return whitespace === "show" ? {} : { whitespace };
 }
 
 /** Walk upward to detect a Git worktree marker without spawning Git during config resolution. */
@@ -403,11 +409,12 @@ export function createGitVcsAdapter({
             : range
               ? `${repoName} ${range}`
               : `${repoName} working tree`;
+          const whitespace = input.options.whitespace ?? "show";
           // Ask for stats before the patch so files too large to render can be
           // excluded from the diff instead of generating output nobody reads.
           const numstat = await runGitTextAsync({
             input,
-            args: buildGitDiffNumstatArgs(patchInput),
+            args: buildGitDiffNumstatArgs(patchInput, whitespace),
             cwd,
             gitExecutable,
             signal,
@@ -449,11 +456,13 @@ export function createGitVcsAdapter({
                 patchInput,
                 largeTrackedFiles.map((file) => file.path),
                 colorMoved,
+                whitespace,
               ),
               cwd,
               gitExecutable,
               signal,
             }),
+            ...acknowledgeGitWhitespace(whitespace),
             review: comparison?.review,
             ...sourceCapability,
             extraFiles: largeTrackedFiles.map(
@@ -526,6 +535,7 @@ export function createGitVcsAdapter({
             )
           )[0];
           const patchInput: ExtensionVcsShowInput = { ...input, ref: revisionId };
+          const whitespace = input.options.whitespace ?? "show";
 
           return {
             repoRoot,
@@ -536,11 +546,13 @@ export function createGitVcsAdapter({
               args: buildGitShowArgs(
                 patchInput,
                 await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+                whitespace,
               ),
               cwd,
               gitExecutable,
               signal,
             }),
+            ...acknowledgeGitWhitespace(whitespace),
             ...(commit ? { review: commitReviewInfo("Git", commit) } : {}),
             ...sourceCapability,
           };
@@ -571,6 +583,7 @@ export function createGitVcsAdapter({
               gitExecutable,
               signal,
             );
+          const whitespace = input.options.whitespace ?? "show";
 
           return {
             repoRoot,
@@ -581,11 +594,13 @@ export function createGitVcsAdapter({
               args: buildGitStashShowArgs(
                 input,
                 await resolveGitColorMovedOptionsAsync(input, { cwd, gitExecutable, signal }),
+                whitespace,
               ),
               cwd,
               gitExecutable,
               signal,
             }),
+            ...acknowledgeGitWhitespace(whitespace),
             ...sourceCapability,
           };
         },

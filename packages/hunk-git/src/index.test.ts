@@ -608,6 +608,64 @@ describe("GitVcsAdapter", () => {
     );
     expect(stashSignature).toContain("diff --git");
   });
+
+  test("filters loads by the requested whitespace mode, acknowledges it, and keeps watch signatures unfiltered", async () => {
+    const repo = createTempRepo("hunk-git-adapter-whitespace-");
+    writeFileSync(join(repo, "file.txt"), "a b\n");
+    git(repo, "add", "file.txt");
+    git(repo, "commit", "-m", "initial");
+    writeFileSync(join(repo, "file.txt"), "a  b\n");
+    git(repo, "commit", "-am", "widen the space");
+    writeFileSync(join(repo, "file.txt"), "a   b\n");
+
+    const operations = GitVcsAdapter.operations;
+    const diffInput = (whitespace?: "ignore-all-space"): ExtensionVcsDiffInput => ({
+      kind: "vcs",
+      staged: false,
+      options: whitespace ? { whitespace } : {},
+    });
+    const showInput: ExtensionVcsShowInput = {
+      kind: "show",
+      ref: "HEAD",
+      options: { whitespace: "ignore-all-space" },
+    };
+    const stashInput: ExtensionVcsStashShowInput = {
+      kind: "stash-show",
+      options: { whitespace: "ignore-all-space" },
+    };
+
+    const shown = await operations["working-tree-diff"]!.load(diffInput(), { cwd: repo });
+    expect(shown.patchText).toContain("diff --git a/file.txt b/file.txt");
+    expect(shown.whitespace).toBeUndefined();
+
+    const ignored = await operations["working-tree-diff"]!.load(diffInput("ignore-all-space"), {
+      cwd: repo,
+    });
+    expect(ignored.patchText).not.toContain("diff --git");
+    expect(ignored.whitespace).toBe("ignore-all-space");
+
+    const revision = await operations["revision-show"]!.load(showInput, { cwd: repo });
+    expect(revision.patchText).not.toContain("diff --git");
+    expect(revision.whitespace).toBe("ignore-all-space");
+
+    // Each signature still sees the whitespace-only edit the filtered review hides.
+    const diffSignature = await operations["working-tree-diff"]!.watchSignature!(
+      diffInput("ignore-all-space"),
+      { cwd: repo },
+    );
+    expect(diffSignature).toContain("diff --git a/file.txt b/file.txt");
+    expect(await operations["revision-show"]!.watchSignature!(showInput, { cwd: repo })).toContain(
+      "diff --git a/file.txt b/file.txt",
+    );
+
+    git(repo, "stash", "push", "-m", "whitespace stash");
+    const stash = await operations["stash-show"]!.load(stashInput, { cwd: repo });
+    expect(stash.patchText).not.toContain("diff --git");
+    expect(stash.whitespace).toBe("ignore-all-space");
+    expect(await operations["stash-show"]!.watchSignature!(stashInput, { cwd: repo })).toContain(
+      "diff --git a/file.txt b/file.txt",
+    );
+  });
 });
 
 describe("bundled Git adapter helpers", () => {

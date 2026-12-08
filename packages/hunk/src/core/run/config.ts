@@ -35,6 +35,7 @@ import type { VcsCatalog } from "../vcs/types";
 import type {
   CustomSyntaxColorsConfig,
   CustomSyntaxScopesConfig,
+  ExtensionVcsWhitespaceMode,
   NamedCustomThemeConfig,
 } from "../../extension-api/types";
 import { normalizeExtensionSelectionIds } from "./extensionSelection";
@@ -42,6 +43,7 @@ import {
   DEFAULT_AUTO_SPLIT_MIN_WIDTH,
   isLayoutModeInput,
   normalizeLayoutModeInput,
+  isWhitespaceMode,
   type CliInput,
   type ConfigurableInput,
   type CommonOptions,
@@ -250,6 +252,11 @@ function upsertTopLevelTomlValue(source: string, key: string, value: string | bo
 /** Accept only the current-line styles the review stream can draw. */
 function normalizeCursorLine(value: unknown): CursorLine | undefined {
   return value === "row" || value === "number" || value === "off" ? value : undefined;
+}
+
+/** Accept only the whitespace modes a VCS review can request. */
+function normalizeWhitespaceMode(value: unknown): ExtensionVcsWhitespaceMode | undefined {
+  return isWhitespaceMode(value) ? value : undefined;
 }
 
 /**
@@ -572,6 +579,15 @@ export const CONFIG_REFERENCE_OPTIONS: readonly ConfigReferenceOption[] = [
     defaultValue: "not set; Git uses its diff.colorMoved setting",
     description:
       "Request moved-line coloring for Git reviews. `true` requests zebra coloring when Git has no diff.colorMoved setting; an explicit Git setting takes precedence, even when this preference is false.",
+  },
+  {
+    key: "whitespace",
+    property: "whitespace",
+    type: "string",
+    accepted: "`show`, `ignore-space-change`, or `ignore-all-space`",
+    defaultValue: "`show`",
+    description:
+      "Choose how whitespace changes count in Git reviews. `ignore-space-change` ignores changes in the amount of whitespace, like `git diff -b`; `ignore-all-space` ignores whitespace entirely, like `git diff -w`, so files whose only change is whitespace leave the review. Other backends ignore it.",
   },
 ] as const;
 
@@ -1116,6 +1132,8 @@ function normalizeConfigReferenceValue(property: keyof CommonOptions, value: unk
       return normalizeWheelScrollLines(value);
     case "sidebar":
       return normalizeSidebarVisibility(value);
+    case "whitespace":
+      return normalizeWhitespaceMode(value);
     default:
       return normalizeBoolean(value);
   }
@@ -1194,6 +1212,7 @@ function mergeOptions(base: CommonOptions, overrides: CommonOptions): CommonOpti
       overrides.promptSaveViewPreferences ?? base.promptSaveViewPreferences,
     transparentBackground: overrides.transparentBackground ?? base.transparentBackground,
     colorMoved: overrides.colorMoved ?? base.colorMoved,
+    whitespace: overrides.whitespace ?? base.whitespace,
     extensions: overrides.extensions ?? base.extensions,
     extensionPaths: overrides.extensionPaths ?? base.extensionPaths,
     extensionSelectionOverrides:
@@ -1524,6 +1543,7 @@ export function resolveConfiguredInput<Input extends ConfigurableInput>(
     promptSaveViewPreferences: resolvedOptions.promptSaveViewPreferences ?? true,
     transparentBackground: resolvedOptions.transparentBackground ?? false,
     colorMoved: resolvedOptions.colorMoved,
+    whitespace: resolvedOptions.whitespace,
   };
 
   // Only the legacy `custom` id is a hard error: every other unknown id may still name a theme an

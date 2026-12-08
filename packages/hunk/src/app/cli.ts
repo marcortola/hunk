@@ -7,6 +7,8 @@ import {
   isLayoutModeInput,
   LAYOUT_MODE_VALUES,
   normalizeLayoutModeInput,
+  isWhitespaceMode,
+  WHITESPACE_MODE_VALUES,
   type CliInput,
   type CommonOptions,
   type CursorLine,
@@ -71,7 +73,10 @@ import {
   parseWheelScrollLines,
   type WheelScrollLines,
 } from "../core/run/wheelScrollLines";
-import type { ExtensionVcsHistoryReviewAction } from "../extension-api/types";
+import type {
+  ExtensionVcsHistoryReviewAction,
+  ExtensionVcsWhitespaceMode,
+} from "../extension-api/types";
 
 /** Structured option metadata shared by Commander registration and generated CLI docs. */
 export interface CliReferenceOption {
@@ -87,6 +92,7 @@ export interface CliReferenceOption {
     | "hunkGap"
     | "wheelScrollLines"
     | "scrollOff"
+    | "whitespace"
     | "collect";
   readonly defaultValue?: string;
   readonly values?: readonly string[];
@@ -228,6 +234,23 @@ export const WEB_REVIEW_OPTIONS = [
   },
 ] as const satisfies readonly CliReferenceOption[];
 
+/**
+ * The whitespace flags of the VCS review commands, named after git's own.
+ *
+ * They stay off the common review options so `patch`, `pager` and `difftool`, which review
+ * existing diff text or a file pair, refuse them instead of silently ignoring them.
+ */
+const WHITESPACE_OPTIONS = [
+  {
+    flag: "--whitespace <mode>",
+    description: "whitespace changes: show, ignore-space-change, ignore-all-space",
+    parse: "whitespace",
+    values: WHITESPACE_MODE_VALUES,
+  },
+  { flag: "-b", description: "alias for --whitespace ignore-space-change" },
+  { flag: "-w", description: "alias for --whitespace ignore-all-space" },
+] as const satisfies readonly CliReferenceOption[];
+
 const DIFF_OPTIONS = [
   {
     flag: "--files <paths...>",
@@ -242,6 +265,12 @@ const DIFF_OPTIONS = [
     hidden: true,
     hiddenNote: "Compatibility inverse; omitted from `--help`.",
   },
+  ...WHITESPACE_OPTIONS,
+  ...WEB_REVIEW_OPTIONS,
+] as const satisfies readonly CliReferenceOption[];
+
+const VCS_REVIEW_OPTIONS = [
+  ...WHITESPACE_OPTIONS,
   ...WEB_REVIEW_OPTIONS,
 ] as const satisfies readonly CliReferenceOption[];
 
@@ -287,7 +316,7 @@ export const CLI_REFERENCE_COMMANDS = {
     path: "show",
     summary: "review the last commit or a given ref",
     synopsis: ["hunk show [target] [-- <pathspec...>]"],
-    options: WEB_REVIEW_OPTIONS,
+    options: VCS_REVIEW_OPTIONS,
     commonReviewOptions: true,
     watch: true,
   },
@@ -377,7 +406,7 @@ export const CLI_REFERENCE_COMMANDS = {
     path: "stash show",
     summary: "review a stash entry as a full Hunk changeset",
     synopsis: ["hunk stash show [ref]"],
-    options: WEB_REVIEW_OPTIONS,
+    options: VCS_REVIEW_OPTIONS,
     commonReviewOptions: true,
     watch: true,
   },
@@ -581,6 +610,17 @@ function parseCursorLine(value: string): CursorLine {
   throw new Error(`Invalid cursor line style: ${value}`);
 }
 
+/** Collect one validated `--whitespace` value, keeping every repeat for the conflict check. */
+function collectWhitespaceMode(value: string, previous: ExtensionVcsWhitespaceMode[] = []) {
+  if (!isWhitespaceMode(value)) {
+    throw new HunkUserError(
+      `Invalid whitespace mode: ${value}. Use show, ignore-space-change, or ignore-all-space.`,
+    );
+  }
+
+  return [...previous, value];
+}
+
 /** Parse one required positive integer CLI value. */
 function parsePositiveInt(value: string) {
   if (!/^[1-9]\d*$/.test(value)) {
@@ -640,6 +680,29 @@ function resolveWatchFlag(argv: string[]) {
   return resolveBooleanFlag(argv, "--watch", "--no-watch");
 }
 
+/**
+ * Resolve `--whitespace`, `-b` and `-w` into one mode, refusing two different modes rather
+ * than letting the last one win. Repeating the same mode is harmless.
+ */
+function resolveWhitespaceFlag(options: {
+  whitespace?: ExtensionVcsWhitespaceMode[];
+  b?: boolean;
+  w?: boolean;
+}): ExtensionVcsWhitespaceMode | undefined {
+  const modes = new Set<ExtensionVcsWhitespaceMode>(options.whitespace);
+  if (options.b) modes.add("ignore-space-change");
+  if (options.w) modes.add("ignore-all-space");
+
+  if (modes.size > 1) {
+    throw new HunkUserError(
+      `Whitespace modes ${[...modes].map((mode) => `\`${mode}\``).join(" and ")} cannot be combined.`,
+      ["Pass one of `--whitespace <mode>`, `-b` (ignore-space-change) or `-w` (ignore-all-space)."],
+    );
+  }
+
+  return modes.values().next().value;
+}
+
 /** Read `--no-open`, which only means something for a browser review. */
 function resolveOpenFlag(argv: string[], web: boolean) {
   const reviewArgs = argv.slice(0, argv.includes("--") ? argv.indexOf("--") : argv.length);
@@ -677,6 +740,9 @@ function buildCommonOptions(
     wheelScrollLines?: WheelScrollLines;
     scrollOff?: number;
     extension?: string[];
+    whitespace?: ExtensionVcsWhitespaceMode[];
+    b?: boolean;
+    w?: boolean;
   },
   argv: string[],
 ): CommonOptions {
@@ -711,6 +777,7 @@ function buildCommonOptions(
     sidebar: resolveBooleanFlag(argv, "--sidebar", "--no-sidebar"),
     agentNotes: resolveBooleanFlag(argv, "--agent-notes", "--no-agent-notes"),
     transparentBackground: resolveBooleanFlag(argv, "--transparent-bg", "--no-transparent-bg"),
+    whitespace: resolveWhitespaceFlag(options),
     // Read straight from argv so the absence of the flag stays undefined rather than
     // becoming Commander's implicit `true` default for a negatable option.
     extensions: resolveBooleanFlag(argv, "--extensions", "--no-extensions"),
@@ -741,6 +808,8 @@ function applyReferenceOption(command: Command, option: CliReferenceOption) {
     commanderOption.argParser(parseWheelScrollLines);
   } else if (option.parse === "scrollOff") {
     commanderOption.argParser(parseScrollOff);
+  } else if (option.parse === "whitespace") {
+    commanderOption.argParser(collectWhitespaceMode);
   } else if (option.parse === "collect") {
     commanderOption.argParser(collectRepeatedValue);
   }
@@ -876,6 +945,7 @@ function renderCliHelp() {
     "Git diff options:",
     "  --staged, --cached                      review staged changes",
     "  --exclude-untracked                     hide untracked files in working tree reviews",
+    "  --whitespace <mode>                     show, ignore-space-change (-b), or ignore-all-space (-w)",
     "",
     "Notes:",
     "  Run `hunk <command> --help` for command-specific syntax and options.",
@@ -1196,6 +1266,14 @@ async function parseDiffCommand(tokens: string[], argv: string[]): Promise<Parse
     if (files.length !== 2 || parsedTargets.length > 0 || staged || normalizedPathspecs) {
       throw new Error(
         "Use `hunk diff --files <left> <right>` with exactly two file paths and no revision, staged, or pathspec arguments.",
+      );
+    }
+    if (options.whitespace !== undefined) {
+      throw new HunkUserError(
+        "`--whitespace`, `-b` and `-w` do not apply to `hunk diff --files`.",
+        [
+          "A file pair is compared as written; review the files in a repository to ignore whitespace.",
+        ],
       );
     }
     return { kind: "diff", left: files[0]!, right: files[1]!, options };
